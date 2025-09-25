@@ -77,7 +77,7 @@ if "nets_df" not in st.session_state:
     st.session_state.nets_df = pd.DataFrame(columns=NET_HEADERS)
 
 st.title("Topology CSV Builder")
-st.caption("Generate nodes.csv, interfaces.csv, and networks.csv. Networks are recommended to be created first.")
+st.caption("💡 Recommended workflow: Create networks first, then assign assets and interfaces to them. Advanced users may still override manually.")
 
 # ---- Tabs ----
 tabs = st.tabs(["Networks", "Assets", "Interfaces", "Preview & Download"])
@@ -142,7 +142,7 @@ with tabs[1]:
         os_type = st.selectbox("OS Type", ["linux", "windows", "bsd", "other"], index=0, key="as_os_type")
         tags = st.text_input("tags (semicolon separated)", value="", key="as_tags")
 
-    st.markdown("**Network selection (recommended: pick from created networks)**")
+    st.markdown("**Interface Networks (select one or more — each adds an interface per node)**")
     available_networks = st.session_state.nets_df["id"].astype(str).tolist()
     selected_networks = st.multiselect(
         "Select networks for this asset (recommended)",
@@ -161,15 +161,16 @@ with tabs[1]:
     iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1, key="as_iface_name_start")
     include_node_name = st.checkbox("Include node_name column", value=True, key="as_include_node_name")
 
-    ipv4_base = st.text_input("Base IPv4/CIDR", value="10.0.0.1/24", key="as_ipv4_base")
-    mac_base  = st.text_input("Base MAC", value="52:54:00:00:00:01", key="as_mac_base")
+    ipv4_base = st.text_input("Base IPv4/CIDR (for first iface)", value="10.0.0.1/24", key="as_ipv4_base")
+    mac_base  = st.text_input("Base MAC (for first iface)", value="52:54:00:00:00:01", key="as_mac_base")
 
     if st.button("➕ Add assets", key="as_add_assets_btn"):
         if not network_ids:
             st.error("Please provide at least one network (from dropdown or manual override).")
         else:
             total_nodes = int(asset_size) * int(asset_count)
-            ip_seq1 = ip_sequence(ipv4_base, total_nodes)
+            total_ifaces = total_nodes * len(network_ids)
+            ip_seq_all = ip_sequence(ipv4_base, total_ifaces)
             mac_norm = normalize_mac(mac_base)
 
             node_rows, iface_rows = [], []
@@ -190,24 +191,26 @@ with tabs[1]:
                         tags,
                         f"asset-{a+1}"
                     ])
-                    net_id = network_ids[(a * asset_size + k) % len(network_ids)]
-                    ip1 = ip_seq1[(a * asset_size + k)] if ip_seq1 else ""
-                    mac1 = inc_mac(mac_norm, (a * asset_size + k)) if mac_norm else ""
-                    iface_rows.append([
-                        node_id,
-                        node_name if include_node_name else "",
-                        f"{iface_name_base}{iface_counter}",
-                        net_id,
-                        ip1,
-                        mac1
-                    ])
-                    iface_counter += 1
+
+                    for idx, net_id in enumerate(network_ids):
+                        ip1 = ip_seq_all[(a * asset_size + k) * len(network_ids) + idx] if ip_seq_all else ""
+                        mac1 = inc_mac(mac_norm, (a * asset_size + k) * len(network_ids) + idx) if mac_norm else ""
+                        iface_rows.append([
+                            node_id,
+                            node_name if include_node_name else "",
+                            f"{iface_name_base}{iface_counter}",
+                            net_id,
+                            ip1,
+                            mac1
+                        ])
+                        iface_counter += 1
+
                     next_node_id += 1
                     name_counter += 1
 
             st.session_state.nodes_df = add_rows(st.session_state.nodes_df, node_rows, NODE_HEADERS)
             st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
-            st.success(f"Added {asset_count} asset(s) × {asset_size} node(s) = {total_nodes} nodes.")
+            st.success(f"Added {asset_count} asset(s) × {asset_size} node(s) = {total_nodes} nodes; {len(iface_rows)} interfaces.")
 
 # ==== Interfaces Tab ====
 with tabs[2]:
@@ -283,4 +286,4 @@ with tabs[3]:
                            mime="text/csv",
                            key="dl_networks")
 
-st.info("💡 Recommended workflow: Create networks first, then assign assets and interfaces to them. Advanced users may still override network IDs manually.")
+st.info("✅ Each selected network in the Assets tab adds one interface per node. Create multiple networks to give nodes multiple interfaces. Advanced users may still override network IDs manually.")
