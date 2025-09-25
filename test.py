@@ -157,12 +157,18 @@ with tabs[1]:
     )
     network_ids = list(map(int, selected_networks)) + parse_int_list(manual_network_ids)
 
-    iface_name_base = st.text_input("Interface name base", value="eth", key="as_iface_name_base")
-    iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1, key="as_iface_name_start")
-    include_node_name = st.checkbox("Include node_name column", value=True, key="as_include_node_name")
+    # For each network, ask for interface base name
+    iface_bases = {}
+    for net_id in network_ids:
+        iface_bases[net_id] = st.text_input(
+            f"Interface base name for network {net_id}",
+            value="eth",
+            key=f"iface_base_{net_id}"
+        )
 
-    ipv4_base = st.text_input("Base IPv4/CIDR (for first iface)", value="10.0.0.1/24", key="as_ipv4_base")
-    mac_base  = st.text_input("Base MAC (for first iface)", value="52:54:00:00:00:01", key="as_mac_base")
+    include_node_name = st.checkbox("Include node_name column", value=True, key="as_include_node_name")
+    ipv4_base = st.text_input("Base IPv4/CIDR (for all interfaces)", value="10.0.0.1/24", key="as_ipv4_base")
+    mac_base  = st.text_input("Base MAC (for all interfaces)", value="52:54:00:00:00:01", key="as_mac_base")
 
     if st.button("➕ Add assets", key="as_add_assets_btn"):
         if not network_ids:
@@ -176,7 +182,6 @@ with tabs[1]:
             node_rows, iface_rows = [], []
             next_node_id = int(base_node_id)
             name_counter = int(node_name_start)
-            iface_counter = int(iface_name_start)
 
             for a in range(int(asset_count)):
                 for k in range(int(asset_size)):
@@ -192,18 +197,23 @@ with tabs[1]:
                         f"asset-{a+1}"
                     ])
 
+                    # Reset counters per node
+                    iface_counters = {net_id: 0 for net_id in network_ids}
+
                     for idx, net_id in enumerate(network_ids):
+                        base = iface_bases.get(net_id, "eth")
+                        iface_name = f"{base}{iface_counters[net_id]}"
+                        iface_counters[net_id] += 1
                         ip1 = ip_seq_all[(a * asset_size + k) * len(network_ids) + idx] if ip_seq_all else ""
                         mac1 = inc_mac(mac_norm, (a * asset_size + k) * len(network_ids) + idx) if mac_norm else ""
                         iface_rows.append([
                             node_id,
                             node_name if include_node_name else "",
-                            f"{iface_name_base}{iface_counter}",
+                            iface_name,
                             net_id,
                             ip1,
                             mac1
                         ])
-                        iface_counter += 1
 
                     next_node_id += 1
                     name_counter += 1
@@ -286,4 +296,4 @@ with tabs[3]:
                            mime="text/csv",
                            key="dl_networks")
 
-st.info("✅ Each selected network in the Assets tab adds one interface per node. Create multiple networks to give nodes multiple interfaces. Advanced users may still override network IDs manually.")
+st.info("✅ Each selected network in the Assets tab adds one interface per node. Interface names use per-base counters (mgmt0, eth0, …).")
