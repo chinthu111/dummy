@@ -87,52 +87,52 @@ tabs = st.tabs(["Nodes (with bubbles)", "Interfaces (manual)", "Networks", "Prev
 with tabs[0]:
     st.subheader("Create nodes grouped in bubbles (clusters) and auto-wire at least one interface")
 
-    # --- Bubble controls (replace 'how many nodes' with bubble_size × bubble_count) ---
+    # --- Bubble controls ---
     cA, cB, cC = st.columns(3)
     with cA:
-        bubble_size  = st.number_input("Bubble size (nodes per bubble)", min_value=1, value=1, step=1)
-        bubble_count = st.number_input("How many bubbles?", min_value=1, value=1, step=1)
-        base_node_id = st.number_input("Base Node ID (first node in first bubble)", min_value=0, value=1000, step=1)
+        bubble_size  = st.number_input("Bubble size (nodes per bubble)", min_value=1, value=1, step=1, key="nb_bubble_size")
+        bubble_count = st.number_input("How many bubbles?", min_value=1, value=1, step=1, key="nb_bubble_count")
+        base_node_id = st.number_input("Base Node ID (first node in first bubble)", min_value=0, value=1000, step=1, key="nb_base_node_id")
     with cB:
-        node_name_base = st.text_input("Node name base", value="node")
-        node_name_start = st.number_input("Name counter start", min_value=1, value=1, step=1)
-        ntype = st.text_input("Node type", value="compute_node")
+        node_name_base = st.text_input("Node name base", value="node", key="nb_node_name_base")
+        node_name_start = st.number_input("Name counter start", min_value=1, value=1, step=1, key="nb_node_name_start")
+        ntype = st.text_input("Node type", value="compute_node", key="nb_ntype")
     with cC:
         template = st.selectbox("Template", [
             "Linux-ubuntu-20.04lts-v24.01.template",
             "Linux-ubuntu-22.04lts-v24.01.template",
             "SODENS-VYOS-1.5-v23.11.28.11.13.template"
-        ], index=0)
-        os_type = st.selectbox("OS Type", ["linux", "windows", "bsd", "other"], index=0)
-        tags = st.text_input("tags (semicolon separated)", value="")
+        ], index=0, key="nb_template")
+        os_type = st.selectbox("OS Type", ["linux", "windows", "bsd", "other"], index=0, key="nb_os_type")
+        tags = st.text_input("tags (semicolon separated)", value="", key="nb_tags")
 
     # --- Interface policy: at least one interface per node ---
     st.markdown("**Interface policy (every node gets at least one interface to an existing network):**")
     i1, i2, i3 = st.columns(3)
     with i1:
-        iface_name_base = st.text_input("Interface name base", value="eth")
-        iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1)
-        include_node_name = st.checkbox("Include node_name column", value=True)
+        iface_name_base = st.text_input("Interface name base", value="eth", key="nb_iface_name_base")
+        iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1, key="nb_iface_name_start")
+        include_node_name = st.checkbox("Include node_name column", value=True, key="nb_include_node_name")
     with i2:
-        network_ids_str = st.text_input("Existing Network IDs (comma-separated)", value="500,601")
+        network_ids_str = st.text_input("Existing Network IDs (comma-separated)", value="500,601", key="nb_network_ids_str")
         network_ids = parse_int_list(network_ids_str)
-        network_rr = st.checkbox("Round-robin across provided networks", value=True)
+        network_rr = st.checkbox("Round-robin across provided networks", value=True, key="nb_network_rr")
     with i3:
-        ipv4_base = st.text_input("Base IPv4/CIDR for the required iface", value="10.0.0.1/24")
-        mac_base  = st.text_input("Base MAC for the required iface", value="52:54:00:00:00:01")
+        ipv4_base = st.text_input("Base IPv4/CIDR for the required iface", value="10.0.0.1/24", key="nb_ipv4_base")
+        mac_base  = st.text_input("Base MAC for the required iface", value="52:54:00:00:00:01", key="nb_mac_base")
 
     # Optional: add a 2nd interface per node
     st.markdown("**Optional second interface per node**")
     j1, j2 = st.columns(2)
     with j1:
-        add_second_if = st.checkbox("Add second interface per node", value=False)
-        iface2_name_base = st.text_input("2nd iface name base", value="mgmt", disabled=not add_second_if)
+        add_second_if = st.checkbox("Add second interface per node", value=False, key="nb_add_second_if")
+        iface2_name_base = st.text_input("2nd iface name base", value="mgmt", disabled=not add_second_if, key="nb_iface2_name_base")
     with j2:
-        network2_ids_str = st.text_input("2nd iface Network IDs (comma-separated)", value="500", disabled=not add_second_if)
+        network2_ids_str = st.text_input("2nd iface Network IDs (comma-separated)", value="500", disabled=not add_second_if, key="nb_network2_ids_str")
         network2_ids = parse_int_list(network2_ids_str) if add_second_if else []
-        ipv4_2_base = st.text_input("2nd iface Base IPv4/CIDR", value="10.10.0.1/24", disabled=not add_second_if)
+        ipv4_2_base = st.text_input("2nd iface Base IPv4/CIDR", value="10.10.0.1/24", disabled=not add_second_if, key="nb_ipv4_2_base")
 
-    if st.button("➕ Add bubbles"):
+    if st.button("➕ Add bubbles", key="nb_add_bubbles_btn"):
         if not network_ids:
             st.error("Please provide at least one valid existing Network ID.")
         else:
@@ -208,19 +208,19 @@ with tabs[1]:
     st.subheader("Add Interfaces (manual bulk, optional)")
     col1, col2, col3 = st.columns(3)
     with col1:
-        node_id_base = st.number_input("Base node_id", min_value=0, value=1, step=1, key="if_node_id_base")
-        iface_name_base = st.text_input("Interface name base", value="eth", key="if_name_base")
-        iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1, key="if_name_start")
-        count_if = st.number_input("How many interfaces?", min_value=1, value=10, step=1, key="if_count")
+        node_id_base = st.number_input("Base node_id", min_value=0, value=1, step=1, key="im_node_id_base")
+        iface_name_base = st.text_input("Interface name base", value="eth", key="im_iface_name_base")
+        iface_name_start = st.number_input("Interface name counter start", min_value=0, value=0, step=1, key="im_iface_name_start")
+        count_if = st.number_input("How many interfaces?", min_value=1, value=10, step=1, key="im_count_if")
     with col2:
-        network_id_base = st.number_input("Base networkId", min_value=0, value=500, step=1, key="base_netid")
-        network_id_step = st.number_input("NetworkId step per interface", min_value=0, value=0, step=1, help="0 keeps same networkId", key="netid_step")
-        ipv4_base_manual = st.text_input("Base IPv4/CIDR", value="10.0.0.1/24")
+        network_id_base = st.number_input("Base networkId", min_value=0, value=500, step=1, key="im_network_id_base")
+        network_id_step = st.number_input("NetworkId step per interface", min_value=0, value=0, step=1, help="0 keeps same networkId", key="im_network_id_step")
+        ipv4_base_manual = st.text_input("Base IPv4/CIDR", value="10.0.0.1/24", key="im_ipv4_base_manual")
     with col3:
-        mac_base_manual = st.text_input("Base MAC", value="52:54:00:00:00:01")
-        include_node_name_manual = st.checkbox("Include node_name column", value=True)
+        mac_base_manual = st.text_input("Base MAC", value="52:54:00:00:00:01", key="im_mac_base_manual")
+        include_node_name_manual = st.checkbox("Include node_name column", value=True, key="im_include_node_name")
 
-    if st.button("➕ Add interfaces (manual)"):
+    if st.button("➕ Add interfaces (manual)", key="im_add_if_btn"):
         rows = []
         ip_seq = ip_sequence(ipv4_base_manual, int(count_if))
         mac_norm = normalize_mac(mac_base_manual)
@@ -240,22 +240,22 @@ with tabs[2]:
     st.subheader("Add Networks")
     coln1, coln2, coln3 = st.columns(3)
     with coln1:
-        net_id_base = st.number_input("Base Network ID", min_value=0, value=500, step=1, key="n_id_base")
-        net_count   = st.number_input("How many networks?", min_value=1, value=5, step=1, key="n_count")
-        net_name_base = st.text_input("Network name base", value="net", key="n_name_base")
-        net_name_start = st.number_input("Network name counter start", min_value=1, value=1, step=1, key="n_name_start")
+        net_id_base = st.number_input("Base Network ID", min_value=0, value=500, step=1, key="nw_net_id_base")
+        net_count   = st.number_input("How many networks?", min_value=1, value=5, step=1, key="nw_net_count")
+        net_name_base = st.text_input("Network name base", value="net", key="nw_net_name_base")
+        net_name_start = st.number_input("Network name counter start", min_value=1, value=1, step=1, key="nw_net_name_start")
     with coln2:
-        net_type = st.text_input("type", value="unmanaged", key="n_type")
-        max_bw = st.number_input("maximumBandwidth", min_value=0, value=0, step=1000, key="n_maxbw")
-        def_bw = st.number_input("defaults.bandwidth", min_value=0, value=0, step=1000, key="n_def_bw")
-        def_lat = st.number_input("defaults.latency", min_value=0, value=0, step=1, key="n_def_lat")
+        net_type = st.text_input("type", value="unmanaged", key="nw_net_type")
+        max_bw = st.number_input("maximumBandwidth", min_value=0, value=0, step=1000, key="nw_max_bw")
+        def_bw = st.number_input("defaults.bandwidth", min_value=0, value=0, step=1000, key="nw_def_bw")
+        def_lat = st.number_input("defaults.latency", min_value=0, value=0, step=1, key="nw_def_lat")
     with coln3:
-        def_jit = st.number_input("defaults.jitter", min_value=0, value=0, step=1, key="n_def_jit")
-        def_loss = st.number_input("defaults.loss", min_value=0, value=0, step=1, key="n_def_loss")
-        def_cor = st.number_input("defaults.corruption", min_value=0, value=0, step=1, key="n_def_cor")
-        def_mtu = st.number_input("defaults.mtu", min_value=0, value=0, step=1, key="n_def_mtu")
+        def_jit = st.number_input("defaults.jitter", min_value=0, value=0, step=1, key="nw_def_jit")
+        def_loss = st.number_input("defaults.loss", min_value=0, value=0, step=1, key="nw_def_loss")
+        def_cor = st.number_input("defaults.corruption", min_value=0, value=0, step=1, key="nw_def_cor")
+        def_mtu = st.number_input("defaults.mtu", min_value=0, value=0, step=1, key="nw_def_mtu")
 
-    if st.button("➕ Add networks"):
+    if st.button("➕ Add networks", key="nw_add_networks_btn"):
         rows = []
         for i in range(int(net_count)):
             rows.append([
@@ -283,20 +283,23 @@ with tabs[3]:
         st.download_button("⬇️ Download nodes.csv",
                            data=to_csv_download(st.session_state.nodes_df),
                            file_name="nodes.csv",
-                           mime="text/csv")
+                           mime="text/csv",
+                           key="dl_nodes")
     with c2:
         st.markdown("**interfaces.csv**")
         st.dataframe(st.session_state.ifaces_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download interfaces.csv",
                            data=to_csv_download(st.session_state.ifaces_df),
                            file_name="interfaces.csv",
-                           mime="text/csv")
+                           mime="text/csv",
+                           key="dl_interfaces")
     with c3:
         st.markdown("**networks.csv**")
         st.dataframe(st.session_state.nets_df, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download networks.csv",
                            data=to_csv_download(st.session_state.nets_df),
                            file_name="networks.csv",
-                           mime="text/csv")
+                           mime="text/csv",
+                           key="dl_networks")
 
 st.info("Use Nodes tab to generate bubbles: choose bubble size and how many bubbles. Each node gets at least one interface connected to your existing networks. You can still add interfaces manually in the Interfaces tab if needed.")
