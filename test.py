@@ -3,19 +3,19 @@
 
 import streamlit as st
 import pandas as pd
-import io, re, ipaddress
+import io, re, ipaddress, math
 from copy import deepcopy
 
-st.set_page_config(page_title="Topology CSV Builder (Assets Designer)", layout="wide")
+st.set_page_config(page_title="Topology CSV Builder — Assets Designer", layout="wide")
 
-# ---------- CSV headers ----------
+# ===== CSV headers =====
 NODE_HEADERS  = ["id","name","type","templateName","osType","tags","description"]
 IFACE_HEADERS = ["node_id","node_name","name","networkId","ipv4Addr","macAddr"]
 NET_HEADERS   = ["id","name","type","maximumBandwidth",
                  "defaults.bandwidth","defaults.latency","defaults.jitter",
                  "defaults.loss","defaults.corruption","defaults.mtu"]
 
-# ---------- helpers ----------
+# ===== helpers =====
 def normalize_mac(mac: str) -> str:
     mac = (mac or "").strip()
     if not mac: return ""
@@ -60,7 +60,16 @@ def add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
 def parse_int_list(s: str):
     return [int(x.strip()) for x in (s or "").split(",") if x.strip().isdigit()]
 
-# ---------- session init ----------
+def safe_replica_offset(node_ids_in_asset: list[int]) -> int:
+    """Pick a safe offset to add to *each* node's ID for replica 2,3,...
+       Uses the next power of 10 above the asset's max node ID."""
+    if not node_ids_in_asset:
+        return 1000
+    mx = max(node_ids_in_asset)
+    digits = max(3, len(str(abs(mx))) )   # at least 3 digits
+    return 10**digits
+
+# ===== session init =====
 if "nodes_df" not in st.session_state:
     st.session_state.nodes_df = pd.DataFrame(columns=NODE_HEADERS)
 if "ifaces_df" not in st.session_state:
@@ -69,11 +78,16 @@ if "nets_df" not in st.session_state:
     st.session_state.nets_df = pd.DataFrame(columns=NET_HEADERS)
 
 DEFAULT_NODE = {
-    "label": "node1",
-    "overrides": {  # all optional; fallback to asset defaults
-        "type": "", "templateName": "", "osType": "", "nameBase": "", "tags": "",
-        "ip_base": "", "mac_base": ""
-    },
+    "label": "1",                    # used with nameBase for node name
+    "id_first_replica": 1000,        # Node ID for replica #1
+    "include_node_name": True,       # include in interfaces
+    "type": "compute_node",
+    "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
+    "osType": "linux",
+    "nameBase": "node",
+    "tags": "designed",
+    "ip_base": "10.0.0.1/24",        # node-level fallback
+    "mac_base": "52:54:00:00:00:01", # node-level fallback
     "ifaces": [
         {"family":"mgmt","network_id":"","iface_base":"mgmt","count":1,"ip_base":"","mac_base":""}
     ]
@@ -81,22 +95,9 @@ DEFAULT_NODE = {
 
 DEFAULT_ASSET = {
     "label": "Asset1",
-    "replicas": 1,               # how many copies of this asset to generate
-    "base_node_id": 1000,        # starting node id for first replica
-    "append_asset_index_to_name": False,  # node name suffix like -a2
-    "reset_ip_per_asset": False, # if true, IP pool resets per replica (risk of duplicates!)
-    "defaults": {
-        "node": {
-            "type": "compute_node",
-            "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
-            "osType": "linux",
-            "nameBase": "node",
-            "tags": "designed"
-        },
-        "include_node_name": True,
-        "ip_base": "10.0.0.1/24",           # global fallback IP base
-        "mac_base": "52:54:00:00:00:01"     # global fallback MAC base
-    },
+    "replicas": 1,                       # how many copies
+    "append_asset_index_to_name": False, # suffix -aN
+    "reset_ip_per_asset": False,         # if True, each asset repeats same IPs (warn)
     "nodes": [deepcopy(DEFAULT_NODE)]
 }
 
@@ -105,13 +106,13 @@ if "assets" not in st.session_state:
 if "asset_sel" not in st.session_state:
     st.session_state.asset_sel = 0
 
-# ---------- UI ----------
-st.title("Topology CSV Builder — Assets Designer")
-st.caption("Create **any number of assets** (each a group of nodes). Each node can have **multiple interface families** bound to networks. Generate nodes.csv / interfaces.csv / networks.csv.")
+# ===== UI =====
+st.title("Topology CSV Builder — Assets Designer (node-centric)")
+st.caption("Define **assets** (wrappers). Inside each asset, configure **nodes** with full details and multiple interface families. Replicate the whole asset N times.")
 
 tabs = st.tabs(["Networks", "Design (Assets)", "Preview & Download"])
 
-# ===== Networks tab =====
+# ---- Networks tab ----
 with tabs[0]:
     st.subheader("Add Networks (recommended first)")
     c1, c2, c3 = st.columns(3)
@@ -149,20 +150,16 @@ with tabs[0]:
         st.session_state.nets_df = add_rows(st.session_state.nets_df, rows, NET_HEADERS)
         st.success(f"Added {net_count} network(s).")
 
-# ===== Design tab =====
+# ---- Design tab ----
 with tabs[1]:
-    st.subheader("Design Assets (per-node, per-interface)")
+    st.subheader("Design Assets")
 
-    # Sidebar-like controls for asset list
     left, main, right = st.columns([1.2, 3.2, 1.6])
 
+    # Asset list / controls
     with left:
         st.markdown("**Assets**")
         labels = [a["label"] for a in st.session_state.assets]
-        if not labels:
-            st.session_state.assets.append(deepcopy(DEFAULT_ASSET))
-            labels = [st.session_state.assets[0]["label"]]
-            st.session_state.asset_sel = 0
         st.session_state.asset_sel = st.selectbox("Select asset", options=list(range(len(labels))),
                                                   format_func=lambda i: labels[i], key="asset_select")
         if st.button("➕ Add asset", key="asset_add"):
@@ -178,55 +175,24 @@ with tabs[1]:
                 st.session_state.assets.pop(st.session_state.asset_sel)
                 st.session_state.asset_sel = max(0, st.session_state.asset_sel-1)
                 st.rerun()
-        if st.button("🧹 Clear all assets", key="asset_clear"):
+        if st.button("🧹 Clear all", key="asset_clear"):
             st.session_state.assets = [deepcopy(DEFAULT_ASSET)]
             st.session_state.asset_sel = 0
             st.rerun()
 
-    # Active asset
     asset = st.session_state.assets[st.session_state.asset_sel]
 
     with main:
         st.markdown(f"### Editing: **{asset['label']}**")
-        c0, c1, c2, c3 = st.columns([1.4, 1, 1, 1])
-        with c0:
+        a1, a2, a3 = st.columns([1.5,1,1])
+        with a1:
             asset["label"] = st.text_input("Asset label", value=asset["label"], key=f"aset_lbl_{st.session_state.asset_sel}")
-        with c1:
+        with a2:
             asset["replicas"] = st.number_input("How many of this asset?", min_value=1, value=int(asset["replicas"]),
                                                 step=1, key=f"aset_reps_{st.session_state.asset_sel}")
-        with c2:
-            asset["base_node_id"] = st.number_input("Base Node ID", min_value=0, value=int(asset["base_node_id"]),
-                                                    step=1, key=f"aset_baseid_{st.session_state.asset_sel}")
-        with c3:
+        with a3:
             asset["append_asset_index_to_name"] = st.checkbox("Append asset index to node name", value=bool(asset["append_asset_index_to_name"]),
                                                               key=f"aset_name_suf_{st.session_state.asset_sel}")
-
-        cc1, cc2, cc3 = st.columns(3)
-        with cc1:
-            asset["defaults"]["node"]["type"] = st.text_input("Default node.type", value=asset["defaults"]["node"]["type"],
-                                                              key=f"aset_def_type_{st.session_state.asset_sel}")
-            asset["defaults"]["node"]["nameBase"] = st.text_input("Default node.nameBase", value=asset["defaults"]["node"]["nameBase"],
-                                                                  key=f"aset_def_namebase_{st.session_state.asset_sel}")
-            asset["defaults"]["node"]["tags"] = st.text_input("Default node.tags (; separated)", value=asset["defaults"]["node"]["tags"],
-                                                              key=f"aset_def_tags_{st.session_state.asset_sel}")
-        with cc2:
-            asset["defaults"]["node"]["templateName"] = st.selectbox("Default template",
-                ["Linux-ubuntu-20.04lts-v24.01.template",
-                 "Linux-ubuntu-22.04lts-v24.01.template",
-                 "SODENS-VYOS-1.5-v23.11.28.11.13.template"],
-                index=1 if asset["defaults"]["node"]["templateName"].startswith("Linux-ubuntu-22") else 0,
-                key=f"aset_def_tmpl_{st.session_state.asset_sel}")
-            asset["defaults"]["node"]["osType"] = st.selectbox("Default osType", ["linux","windows","bsd","other"],
-                index=0 if asset["defaults"]["node"]["osType"]=="linux" else 0,
-                key=f"aset_def_os_{st.session_state.asset_sel}")
-        with cc3:
-            asset["defaults"]["ip_base"]  = st.text_input("Default IP base (CIDR)", value=asset["defaults"]["ip_base"],
-                                                          key=f"aset_def_ip_{st.session_state.asset_sel}")
-            asset["defaults"]["mac_base"] = st.text_input("Default MAC base", value=asset["defaults"]["mac_base"],
-                                                          key=f"aset_def_mac_{st.session_state.asset_sel}")
-            asset["defaults"]["include_node_name"] = st.checkbox("Include node_name in interfaces",
-                                                                 value=bool(asset["defaults"]["include_node_name"]),
-                                                                 key=f"aset_def_incname_{st.session_state.asset_sel}")
         st.checkbox("Reset IP pool per asset replica (⚠ duplicates risk)", value=bool(asset["reset_ip_per_asset"]),
                     key=f"aset_reset_ip_{st.session_state.asset_sel}")
         asset["reset_ip_per_asset"] = st.session_state[f"aset_reset_ip_{st.session_state.asset_sel}"]
@@ -235,8 +201,7 @@ with tabs[1]:
         st.markdown("### Nodes in this asset")
         networks_available = st.session_state.nets_df["id"].astype(str).tolist()
 
-        # add/clear nodes
-        nbtn1, nbtn2, nsp = st.columns([1,1,6])
+        nbtn1, nbtn2, _ = st.columns([1,1,6])
         if nbtn1.button("➕ Add node", key=f"node_add_{st.session_state.asset_sel}"):
             asset["nodes"].append(deepcopy(DEFAULT_NODE))
             st.rerun()
@@ -244,43 +209,49 @@ with tabs[1]:
             asset["nodes"] = []
             st.rerun()
 
-        # render each node card
         for ni, node in enumerate(asset["nodes"]):
             with st.expander(f"Node {ni+1}: {node.get('label','')}", expanded=True):
-                r1, r2, r3 = st.columns([2,1,1])
-                with r1:
-                    node["label"] = st.text_input("Node label / suffix (used in name)", value=node.get("label",""),
+                r0, r1, r2, r3 = st.columns([1.2,1,1,1])
+                with r0:
+                    node["label"] = st.text_input("Name suffix / label", value=node.get("label",""),
                                                   key=f"node_lbl_{st.session_state.asset_sel}_{ni}")
+                with r1:
+                    node["id_first_replica"] = st.number_input("Node ID (first replica)", min_value=0,
+                                                               value=int(node.get("id_first_replica",1000)),
+                                                               step=1, key=f"node_id_{st.session_state.asset_sel}_{ni}")
                 with r2:
-                    if st.button("Duplicate node", key=f"node_dup_{st.session_state.asset_sel}_{ni}"):
-                        asset["nodes"].insert(ni+1, deepcopy(node))
-                        st.rerun()
+                    node["include_node_name"] = st.checkbox("Include node_name", value=bool(node.get("include_node_name",True)),
+                                                            key=f"node_incname_{st.session_state.asset_sel}_{ni}")
                 with r3:
                     if st.button("Remove node", key=f"node_rm_{st.session_state.asset_sel}_{ni}"):
                         asset["nodes"].pop(ni)
                         st.rerun()
 
-                st.markdown("**Overrides (optional; fallback to asset defaults)**")
                 o1, o2, o3 = st.columns(3)
                 with o1:
-                    node["overrides"]["type"] = st.text_input("node.type", value=node["overrides"].get("type",""),
-                                                              key=f"node_ov_type_{st.session_state.asset_sel}_{ni}")
-                    node["overrides"]["nameBase"] = st.text_input("node.nameBase", value=node["overrides"].get("nameBase",""),
-                                                                  key=f"node_ov_namebase_{st.session_state.asset_sel}_{ni}")
-                    node["overrides"]["tags"] = st.text_input("node.tags", value=node["overrides"].get("tags",""),
-                                                              key=f"node_ov_tags_{st.session_state.asset_sel}_{ni}")
+                    node["type"] = st.text_input("node.type", value=node.get("type","compute_node"),
+                                                 key=f"node_type_{st.session_state.asset_sel}_{ni}")
+                    node["nameBase"] = st.text_input("node.nameBase", value=node.get("nameBase","node"),
+                                                     key=f"node_namebase_{st.session_state.asset_sel}_{ni}")
+                    node["tags"] = st.text_input("node.tags (; separated)", value=node.get("tags","designed"),
+                                                 key=f"node_tags_{st.session_state.asset_sel}_{ni}")
                 with o2:
-                    node["overrides"]["templateName"] = st.text_input("templateName", value=node["overrides"].get("templateName",""),
-                                                                       key=f"node_ov_tmpl_{st.session_state.asset_sel}_{ni}")
-                    node["overrides"]["osType"] = st.text_input("osType", value=node["overrides"].get("osType",""),
-                                                                key=f"node_ov_os_{st.session_state.asset_sel}_{ni}")
+                    node["templateName"] = st.selectbox("templateName", [
+                        "Linux-ubuntu-20.04lts-v24.01.template",
+                        "Linux-ubuntu-22.04lts-v24.01.template",
+                        "SODENS-VYOS-1.5-v23.11.28.11.13.template"
+                    ], index=1 if node.get("templateName","").startswith("Linux-ubuntu-22") else 0,
+                    key=f"node_tmpl_{st.session_state.asset_sel}_{ni}")
+                    node["osType"] = st.selectbox("osType", ["linux","windows","bsd","other"],
+                                                  index=0 if node.get("osType","linux")=="linux" else 0,
+                                                  key=f"node_os_{st.session_state.asset_sel}_{ni}")
                 with o3:
-                    node["overrides"]["ip_base"]  = st.text_input("IP base (fallback for families)", value=node["overrides"].get("ip_base",""),
-                                                                   key=f"node_ov_ip_{st.session_state.asset_sel}_{ni}")
-                    node["overrides"]["mac_base"] = st.text_input("MAC base (fallback for families)", value=node["overrides"].get("mac_base",""),
-                                                                   key=f"node_ov_mac_{st.session_state.asset_sel}_{ni}")
+                    node["ip_base"]  = st.text_input("Node IP base (fallback)", value=node.get("ip_base","10.0.0.1/24"),
+                                                     key=f"node_ip_{st.session_state.asset_sel}_{ni}")
+                    node["mac_base"] = st.text_input("Node MAC base (fallback)", value=node.get("mac_base","52:54:00:00:00:01"),
+                                                     key=f"node_mac_{st.session_state.asset_sel}_{ni}")
 
-                st.markdown("**Interface families for this node**")
+                st.markdown("**Interface families**")
                 if st.button("➕ Add family", key=f"fam_add_{st.session_state.asset_sel}_{ni}"):
                     node["ifaces"].append({"family":"data","network_id":"","iface_base":"eth","count":1,"ip_base":"","mac_base":""})
                     st.rerun()
@@ -290,7 +261,8 @@ with tabs[1]:
                     st.write(f"Family {fi+1}")
                     f1,f2,f3,f4,f5,f6,f7 = st.columns([1,2,2,1,2,2,1])
                     with f1:
-                        fam["family"] = st.text_input("Name", value=fam.get("family",""), key=f"fam_name_{st.session_state.asset_sel}_{ni}_{fi}")
+                        fam["family"] = st.text_input("Name", value=fam.get("family",""),
+                                                      key=f"fam_name_{st.session_state.asset_sel}_{ni}_{fi}")
                     with f2:
                         choice = st.selectbox("Bind network (existing)", options=[""]+networks_available,
                                               index=0, key=f"fam_selnet_{st.session_state.asset_sel}_{ni}_{fi}")
@@ -317,10 +289,11 @@ with tabs[1]:
                     node["ifaces"].pop(del_idx)
                     st.rerun()
 
+    # Preflight / Apply panel
     with right:
-        # Preflight summary & actions
-        st.markdown("### Preflight / Summary")
-        # simple totals
+        st.markdown("### Summary / Apply")
+
+        # Totals
         total_nodes = sum(len(a["nodes"]) * int(a["replicas"]) for a in st.session_state.assets)
         total_ifaces = 0
         ref_nets = set()
@@ -330,35 +303,30 @@ with tabs[1]:
             for n in a["nodes"]:
                 for f in n["ifaces"]:
                     if f.get("network_id") != "": ref_nets.add(f["network_id"])
-        st.write(f"• Assets: {len(st.session_state.assets)}")
-        st.write(f"• Total nodes to generate: {total_nodes}")
-        st.write(f"• Total interfaces to generate: {total_ifaces}")
-        st.write(f"• Networks referenced: {sorted(ref_nets) if ref_nets else '—'}")
+        st.write(f"Assets: **{len(st.session_state.assets)}**")
+        st.write(f"Total nodes (all assets): **{total_nodes}**")
+        st.write(f"Total interfaces (all assets): **{total_ifaces}**")
+        st.write(f"Networks referenced: **{sorted(ref_nets) if ref_nets else '—'}**")
 
-        # Quick warnings
-        if st.session_state.nets_df.empty:
-            st.warning("No networks created yet. You can still bind by manual ID, but dropdowns will be empty.")
-        # simple ID collision check (heuristic)
-        planned_ids = []
-        for a in st.session_state.assets:
-            nid = int(a["base_node_id"])
-            per_asset_nodes = len(a["nodes"])
-            for _r in range(int(a["replicas"])):
-                planned_ids.extend(list(range(nid, nid+per_asset_nodes)))
-                nid += per_asset_nodes
+        # Collision heuristic with existing nodes_df
         existing_ids = set(st.session_state.nodes_df["id"].astype(int).tolist()) if not st.session_state.nodes_df.empty else set()
+        planned_ids = []
+        for aset in st.session_state.assets:
+            ids = [int(n["id_first_replica"]) for n in aset["nodes"]]
+            stride = safe_replica_offset(ids)
+            for r in range(int(aset["replicas"])):
+                planned_ids.extend([nid + r*stride for nid in ids])
         clash = existing_ids.intersection(set(planned_ids))
         if clash:
-            st.error(f"Node ID collision possible with existing nodes: {sorted(list(clash))[:10]}...")
+            st.error(f"Possible Node ID collision with existing nodes: {sorted(list(clash))[:10]} ...")
 
-        # buttons
         if st.button("✅ Apply selected asset", key="apply_one"):
             idx = st.session_state.asset_sel
             _apply_assets([st.session_state.assets[idx]])
         if st.button("✅ Apply ALL assets", key="apply_all"):
             _apply_assets(st.session_state.assets)
 
-# ===== Preview tab =====
+# ---- Preview tab ----
 with tabs[2]:
     st.subheader("Preview & Download")
     c1,c2,c3 = st.columns(3)
@@ -378,92 +346,68 @@ with tabs[2]:
         st.download_button("⬇️ Download networks.csv", data=to_csv_download(st.session_state.nets_df),
                            file_name="networks.csv", mime="text/csv", key="dl_nets")
 
-st.info("Tip: Give each asset a distinct base node ID range to avoid collisions. MACs are globally unique; IPs follow family/node/asset bases depending on what you set.")
+st.info("All node-specific settings (template, OS, IP/MAC base, node ID, iface families) live inside each node card. The asset only wraps nodes and controls how many replicas to create.")
 
-# ---------- generator function (kept at bottom for clarity) ----------
+# ===== generator =====
 def _apply_assets(assets):
-    nodes_rows, if_rows = [], []
+    node_rows, iface_rows = [], []
 
-    # Global MAC allocator
-    global_mac_base = normalize_mac(assets[0]["defaults"]["mac_base"] if assets else "52:54:00:00:00:01")
-    mac_counter = 0
+    # global MAC counter for uniqueness
+    global_mac_counter = 0
 
-    # Precompute network list for warnings (optional)
     valid_nets = set(st.session_state.nets_df["id"].astype(int).tolist()) if not st.session_state.nets_df.empty else set()
 
     for aset in assets:
-        defaults = aset["defaults"]
-        def_node = defaults["node"]
-        def_ip_base = defaults["ip_base"]
-        def_mac_base = defaults["mac_base"]
+        ids_first = [int(n["id_first_replica"]) for n in aset["nodes"]]
+        stride = safe_replica_offset(ids_first)
 
-        replicas = int(aset["replicas"])
-        next_node_id = int(aset["base_node_id"])
-
-        # If resetting IP per asset, we’ll start IP sequences fresh for each replica
-        for r in range(replicas):
-            # count interfaces in this replica to build a big IP sequence when using default base
-            # (families/node may override with their own bases)
-            # We will build sequences per family base lazily below to avoid waste.
-
+        for r in range(int(aset["replicas"])):
             for n_idx, node in enumerate(aset["nodes"]):
-                # Resolve node attributes (overrides -> defaults)
-                ov = node.get("overrides", {})
-                n_type = ov.get("type") or def_node["type"]
-                n_tmpl = ov.get("templateName") or def_node["templateName"]
-                n_os   = ov.get("osType") or def_node["osType"]
-                n_name_base = ov.get("nameBase") or def_node["nameBase"]
-                n_tags = ov.get("tags") or def_node["tags"]
-                node_ip_base  = ov.get("ip_base") or def_ip_base
-                node_mac_base = normalize_mac(ov.get("mac_base") or def_mac_base)
+                node_id = int(node["id_first_replica"]) + (r * stride)
 
-                node_id = next_node_id
-                # node name uses label; optional asset index suffix
-                label = node.get("label", f"{n_idx+1}")
-                node_name = f"{n_name_base}{label}"
+                node_name = f"{node.get('nameBase','node')}{node.get('label', n_idx+1)}"
                 if aset.get("append_asset_index_to_name"):
                     node_name = f"{node_name}-a{r+1}"
 
-                nodes_rows.append([node_id, node_name, n_type, n_tmpl, n_os, n_tags, aset["label"]])
+                n_type = node.get("type","compute_node")
+                n_tmpl = node.get("templateName","Linux-ubuntu-22.04lts-v24.01.template")
+                n_os   = node.get("osType","linux")
+                n_tags = node.get("tags","designed")
+                include_node_name = bool(node.get("include_node_name", True))
 
-                # per-node, per-base counters for iface names
-                per_base_counter = {}
+                node_rows.append([node_id, node_name, n_type, n_tmpl, n_os, n_tags, aset["label"]])
 
-                # For IPs: prepare per-family sequences for this node
+                # per-node, per-base iface counters
+                base_ctr = {}
+
+                # build per-family IP sequences (family > node fallback)
                 fam_ip_seqs = []
                 for fam in node["ifaces"]:
-                    fam_cnt = int(fam.get("count",1))
-                    fam_ipb = fam.get("ip_base") or node_ip_base or ""
-                    fam_ip_seqs.append(ip_sequence(fam_ipb, fam_cnt) if fam_ipb else [""]*fam_cnt)
+                    cnt = int(fam.get("count",1))
+                    ipb = fam.get("ip_base") or node.get("ip_base","")
+                    # If reset_ip_per_asset = True, we reuse same base each replica (duplicates possible)
+                    fam_ip_seqs.append(ip_sequence(ipb, cnt) if ipb else [""]*cnt)
 
-                # Emit interfaces
                 for fam, fam_ips in zip(node["ifaces"], fam_ip_seqs):
                     net_id = fam.get("network_id","")
-                    # (Optional) warn if not in created networks and not manual empty
                     if net_id != "" and isinstance(net_id,int) and valid_nets and net_id not in valid_nets:
-                        st.warning(f"Network {net_id} not found in Networks tab; using manual ID.", icon="⚠️")
+                        st.warning(f"Network {net_id} not found; using manual ID.", icon="⚠️")
 
                     base = fam.get("iface_base","eth")
                     cnt  = int(fam.get("count",1))
-                    # iface MAC base: family -> node -> asset default
-                    fam_mac_base = normalize_mac(fam.get("mac_base") or node_mac_base or def_mac_base)
 
-                    if base not in per_base_counter:
-                        per_base_counter[base] = 0
+                    fam_mac_base = normalize_mac(fam.get("mac_base") or node.get("mac_base",""))
+                    if base not in base_ctr: base_ctr[base] = 0
+
                     for i in range(cnt):
-                        if_name = f"{base}{per_base_counter[base]}"
-                        per_base_counter[base] += 1
+                        if_name = f"{base}{base_ctr[base]}"; base_ctr[base]+=1
                         ip_val = fam_ips[i] if i < len(fam_ips) else ""
-                        # global unique mac allocation (monotonic across all)
-                        mac_val = inc_mac(global_mac_base if fam_mac_base=="" else fam_mac_base, mac_counter)
-                        mac_counter += 1
+                        mac_val = inc_mac(fam_mac_base or "52:54:00:00:00:01", global_mac_counter)
+                        global_mac_counter += 1
 
-                        if_rows.append([node_id, node_name if defaults["include_node_name"] else "",
-                                        if_name, net_id, ip_val, mac_val])
+                        iface_rows.append([node_id, node_name if include_node_name else "",
+                                           if_name, net_id, ip_val, mac_val])
 
-                next_node_id += 1
-        # end replicas
-
-    st.session_state.nodes_df = add_rows(st.session_state.nodes_df, nodes_rows, NODE_HEADERS)
-    st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, if_rows, IFACE_HEADERS)
-    st.success(f"Generated: {len(nodes_rows)} node(s), {len(if_rows)} interface(s).")
+    st.session_state.nodes_df = add_rows(st.session_state.nodes_df, node_rows, NODE_HEADERS)
+    st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
+    st.success(f"Generated: {len(node_rows)} node(s), {len(iface_rows)} interface(s).")
