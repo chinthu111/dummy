@@ -3,7 +3,7 @@
 
 import streamlit as st
 import pandas as pd
-import io, re, ipaddress, math
+import io, re, ipaddress
 from copy import deepcopy
 
 st.set_page_config(page_title="Topology CSV Builder — Assets Designer", layout="wide")
@@ -60,14 +60,74 @@ def add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
 def parse_int_list(s: str):
     return [int(x.strip()) for x in (s or "").split(",") if x.strip().isdigit()]
 
-def safe_replica_offset(node_ids_in_asset: list[int]) -> int:
-    """Pick a safe offset to add to *each* node's ID for replica 2,3,...
-       Uses the next power of 10 above the asset's max node ID."""
+def safe_replica_offset(node_ids_in_asset):
+    """Safe Node-ID stride for replicas (avoid collisions)."""
     if not node_ids_in_asset:
         return 1000
     mx = max(node_ids_in_asset)
-    digits = max(3, len(str(abs(mx))) )   # at least 3 digits
-    return 10**digits
+    digits = max(3, len(str(abs(mx))))
+    return 10 ** digits
+
+# ===== generator (defined BEFORE UI so buttons can call it) =====
+def _apply_assets(assets):
+    node_rows, iface_rows = [], []
+
+    # set of valid networks (for warnings)
+    valid_nets = set(st.session_state.nets_df["id"].astype(int).tolist()) if not st.session_state.nets_df.empty else set()
+
+    # global MAC counter to ensure uniqueness across everything generated in this action
+    global_mac_counter = 0
+
+    for aset in assets:
+        ids_first = [int(n["id_first_replica"]) for n in aset["nodes"]]
+        stride = safe_replica_offset(ids_first)
+
+        for r in range(int(aset["replicas"])):
+            for n_idx, node in enumerate(aset["nodes"]):
+                node_id = int(node["id_first_replica"]) + (r * stride)
+                node_name = f"{node.get('nameBase','node')}{node.get('label', n_idx+1)}"
+                if aset.get("append_asset_index_to_name"):
+                    node_name = f"{node_name}-a{r+1}"
+
+                n_type = node.get("type","compute_node")
+                n_tmpl = node.get("templateName","Linux-ubuntu-22.04lts-v24.01.template")
+                n_os   = node.get("osType","linux")
+                n_tags = node.get("tags","designed")
+                include_node_name = bool(node.get("include_node_name", True))
+
+                node_rows.append([node_id, node_name, n_type, n_tmpl, n_os, n_tags, aset["label"]])
+
+                # per-node, per-base iface counters
+                base_ctr = {}
+
+                # build per-family IP sequences (family → node fallback)
+                fam_ip_seqs = []
+                for fam in node["ifaces"]:
+                    cnt = int(fam.get("count",1))
+                    ipb = fam.get("ip_base") or node.get("ip_base","")
+                    fam_ip_seqs.append(ip_sequence(ipb, cnt) if ipb else [""]*cnt)
+
+                for fam, fam_ips in zip(node["ifaces"], fam_ip_seqs):
+                    net_id = fam.get("network_id","")
+                    if net_id != "" and isinstance(net_id,int) and valid_nets and net_id not in valid_nets:
+                        st.warning(f"Network {net_id} not found in Networks tab; using manual ID.", icon="⚠️")
+
+                    base = fam.get("iface_base","eth")
+                    cnt  = int(fam.get("count",1))
+                    fam_mac_base = normalize_mac(fam.get("mac_base") or node.get("mac_base","") or "52:54:00:00:00:01")
+
+                    if base not in base_ctr:
+                        base_ctr[base] = 0
+                    for i in range(cnt):
+                        if_name = f"{base}{base_ctr[base]}"; base_ctr[base] += 1
+                        ip_val  = fam_ips[i] if i < len(fam_ips) else ""
+                        mac_val = inc_mac(fam_mac_base, global_mac_counter); global_mac_counter += 1
+                        iface_rows.append([node_id, node_name if include_node_name else "",
+                                           if_name, net_id, ip_val, mac_val])
+
+    st.session_state.nodes_df  = add_rows(st.session_state.nodes_df,  node_rows, NODE_HEADERS)
+    st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
+    st.success(f"Generated: {len(node_rows)} node(s), {len(iface_rows)} interface(s).")
 
 # ===== session init =====
 if "nodes_df" not in st.session_state:
@@ -78,16 +138,16 @@ if "nets_df" not in st.session_state:
     st.session_state.nets_df = pd.DataFrame(columns=NET_HEADERS)
 
 DEFAULT_NODE = {
-    "label": "1",                    # used with nameBase for node name
-    "id_first_replica": 1000,        # Node ID for replica #1
+    "label": "1",                    # nameBase + label => node name
+    "id_first_replica": 1000,        # node ID for replica #1
     "include_node_name": True,       # include in interfaces
     "type": "compute_node",
     "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
     "osType": "linux",
     "nameBase": "node",
     "tags": "designed",
-    "ip_base": "10.0.0.1/24",        # node-level fallback
-    "mac_base": "52:54:00:00:00:01", # node-level fallback
+    "ip_base": "10.0.0.1/24",        # node-level fallback for IPs
+    "mac_base": "52:54:00:00:00:01", # node-level fallback for MACs
     "ifaces": [
         {"family":"mgmt","network_id":"","iface_base":"mgmt","count":1,"ip_base":"","mac_base":""}
     ]
@@ -97,7 +157,7 @@ DEFAULT_ASSET = {
     "label": "Asset1",
     "replicas": 1,                       # how many copies
     "append_asset_index_to_name": False, # suffix -aN
-    "reset_ip_per_asset": False,         # if True, each asset repeats same IPs (warn)
+    "reset_ip_per_asset": False,         # (kept for future behavior)
     "nodes": [deepcopy(DEFAULT_NODE)]
 }
 
@@ -108,7 +168,7 @@ if "asset_sel" not in st.session_state:
 
 # ===== UI =====
 st.title("Topology CSV Builder — Assets Designer (node-centric)")
-st.caption("Define **assets** (wrappers). Inside each asset, configure **nodes** with full details and multiple interface families. Replicate the whole asset N times.")
+st.caption("**Add asset** creates a new design shell. **Apply selected asset** appends rows for that asset (with replicas). **Apply ALL assets** appends rows for every asset.")
 
 tabs = st.tabs(["Networks", "Design (Assets)", "Preview & Download"])
 
@@ -156,7 +216,7 @@ with tabs[1]:
 
     left, main, right = st.columns([1.2, 3.2, 1.6])
 
-    # Asset list / controls
+    # Asset list & actions
     with left:
         st.markdown("**Assets**")
         labels = [a["label"] for a in st.session_state.assets]
@@ -191,11 +251,9 @@ with tabs[1]:
             asset["replicas"] = st.number_input("How many of this asset?", min_value=1, value=int(asset["replicas"]),
                                                 step=1, key=f"aset_reps_{st.session_state.asset_sel}")
         with a3:
-            asset["append_asset_index_to_name"] = st.checkbox("Append asset index to node name", value=bool(asset["append_asset_index_to_name"]),
+            asset["append_asset_index_to_name"] = st.checkbox("Append asset index to node name",
+                                                              value=bool(asset["append_asset_index_to_name"]),
                                                               key=f"aset_name_suf_{st.session_state.asset_sel}")
-        st.checkbox("Reset IP pool per asset replica (⚠ duplicates risk)", value=bool(asset["reset_ip_per_asset"]),
-                    key=f"aset_reset_ip_{st.session_state.asset_sel}")
-        asset["reset_ip_per_asset"] = st.session_state[f"aset_reset_ip_{st.session_state.asset_sel}"]
 
         st.divider()
         st.markdown("### Nodes in this asset")
@@ -203,11 +261,9 @@ with tabs[1]:
 
         nbtn1, nbtn2, _ = st.columns([1,1,6])
         if nbtn1.button("➕ Add node", key=f"node_add_{st.session_state.asset_sel}"):
-            asset["nodes"].append(deepcopy(DEFAULT_NODE))
-            st.rerun()
+            asset["nodes"].append(deepcopy(DEFAULT_NODE)); st.rerun()
         if nbtn2.button("🧹 Clear nodes", key=f"node_clr_{st.session_state.asset_sel}"):
-            asset["nodes"] = []
-            st.rerun()
+            asset["nodes"] = []; st.rerun()
 
         for ni, node in enumerate(asset["nodes"]):
             with st.expander(f"Node {ni+1}: {node.get('label','')}", expanded=True):
@@ -224,8 +280,7 @@ with tabs[1]:
                                                             key=f"node_incname_{st.session_state.asset_sel}_{ni}")
                 with r3:
                     if st.button("Remove node", key=f"node_rm_{st.session_state.asset_sel}_{ni}"):
-                        asset["nodes"].pop(ni)
-                        st.rerun()
+                        asset["nodes"].pop(ni); st.rerun()
 
                 o1, o2, o3 = st.columns(3)
                 with o1:
@@ -286,17 +341,13 @@ with tabs[1]:
                         del_idx = fi
                     st.markdown("---")
                 if del_idx is not None:
-                    node["ifaces"].pop(del_idx)
-                    st.rerun()
+                    node["ifaces"].pop(del_idx); st.rerun()
 
-    # Preflight / Apply panel
+    # Summary / Apply
     with right:
         st.markdown("### Summary / Apply")
-
-        # Totals
         total_nodes = sum(len(a["nodes"]) * int(a["replicas"]) for a in st.session_state.assets)
-        total_ifaces = 0
-        ref_nets = set()
+        total_ifaces = 0; ref_nets = set()
         for a in st.session_state.assets:
             per_asset_if = sum(sum(int(f["count"]) for f in n["ifaces"]) for n in a["nodes"])
             total_ifaces += per_asset_if * int(a["replicas"])
@@ -304,21 +355,9 @@ with tabs[1]:
                 for f in n["ifaces"]:
                     if f.get("network_id") != "": ref_nets.add(f["network_id"])
         st.write(f"Assets: **{len(st.session_state.assets)}**")
-        st.write(f"Total nodes (all assets): **{total_nodes}**")
-        st.write(f"Total interfaces (all assets): **{total_ifaces}**")
+        st.write(f"Total nodes: **{total_nodes}**")
+        st.write(f"Total interfaces: **{total_ifaces}**")
         st.write(f"Networks referenced: **{sorted(ref_nets) if ref_nets else '—'}**")
-
-        # Collision heuristic with existing nodes_df
-        existing_ids = set(st.session_state.nodes_df["id"].astype(int).tolist()) if not st.session_state.nodes_df.empty else set()
-        planned_ids = []
-        for aset in st.session_state.assets:
-            ids = [int(n["id_first_replica"]) for n in aset["nodes"]]
-            stride = safe_replica_offset(ids)
-            for r in range(int(aset["replicas"])):
-                planned_ids.extend([nid + r*stride for nid in ids])
-        clash = existing_ids.intersection(set(planned_ids))
-        if clash:
-            st.error(f"Possible Node ID collision with existing nodes: {sorted(list(clash))[:10]} ...")
 
         if st.button("✅ Apply selected asset", key="apply_one"):
             idx = st.session_state.asset_sel
@@ -333,81 +372,27 @@ with tabs[2]:
     with c1:
         st.markdown("**nodes.csv**")
         st.dataframe(st.session_state.nodes_df, hide_index=True, use_container_width=True)
-        st.download_button("⬇️ Download nodes.csv", data=to_csv_download(st.session_state.nodes_df),
-                           file_name="nodes.csv", mime="text/csv", key="dl_nodes")
+        c1a, c1b = st.columns(2)
+        with c1a:
+            st.download_button("⬇️ Download nodes.csv", data=to_csv_download(st.session_state.nodes_df),
+                               file_name="nodes.csv", mime="text/csv", key="dl_nodes")
+        with c1b:
+            if st.button("🧹 Clear nodes preview", key="clr_nodes"):
+                st.session_state.nodes_df = pd.DataFrame(columns=NODE_HEADERS); st.rerun()
     with c2:
         st.markdown("**interfaces.csv**")
         st.dataframe(st.session_state.ifaces_df, hide_index=True, use_container_width=True)
-        st.download_button("⬇️ Download interfaces.csv", data=to_csv_download(st.session_state.ifaces_df),
-                           file_name="interfaces.csv", mime="text/csv", key="dl_ifaces")
+        c2a, c2b = st.columns(2)
+        with c2a:
+            st.download_button("⬇️ Download interfaces.csv", data=to_csv_download(st.session_state.ifaces_df),
+                               file_name="interfaces.csv", mime="text/csv", key="dl_ifaces")
+        with c2b:
+            if st.button("🧹 Clear interfaces preview", key="clr_ifaces"):
+                st.session_state.ifaces_df = pd.DataFrame(columns=IFACE_HEADERS); st.rerun()
     with c3:
         st.markdown("**networks.csv**")
         st.dataframe(st.session_state.nets_df, hide_index=True, use_container_width=True)
         st.download_button("⬇️ Download networks.csv", data=to_csv_download(st.session_state.nets_df),
                            file_name="networks.csv", mime="text/csv", key="dl_nets")
 
-st.info("All node-specific settings (template, OS, IP/MAC base, node ID, iface families) live inside each node card. The asset only wraps nodes and controls how many replicas to create.")
-
-# ===== generator =====
-def _apply_assets(assets):
-    node_rows, iface_rows = [], []
-
-    # global MAC counter for uniqueness
-    global_mac_counter = 0
-
-    valid_nets = set(st.session_state.nets_df["id"].astype(int).tolist()) if not st.session_state.nets_df.empty else set()
-
-    for aset in assets:
-        ids_first = [int(n["id_first_replica"]) for n in aset["nodes"]]
-        stride = safe_replica_offset(ids_first)
-
-        for r in range(int(aset["replicas"])):
-            for n_idx, node in enumerate(aset["nodes"]):
-                node_id = int(node["id_first_replica"]) + (r * stride)
-
-                node_name = f"{node.get('nameBase','node')}{node.get('label', n_idx+1)}"
-                if aset.get("append_asset_index_to_name"):
-                    node_name = f"{node_name}-a{r+1}"
-
-                n_type = node.get("type","compute_node")
-                n_tmpl = node.get("templateName","Linux-ubuntu-22.04lts-v24.01.template")
-                n_os   = node.get("osType","linux")
-                n_tags = node.get("tags","designed")
-                include_node_name = bool(node.get("include_node_name", True))
-
-                node_rows.append([node_id, node_name, n_type, n_tmpl, n_os, n_tags, aset["label"]])
-
-                # per-node, per-base iface counters
-                base_ctr = {}
-
-                # build per-family IP sequences (family > node fallback)
-                fam_ip_seqs = []
-                for fam in node["ifaces"]:
-                    cnt = int(fam.get("count",1))
-                    ipb = fam.get("ip_base") or node.get("ip_base","")
-                    # If reset_ip_per_asset = True, we reuse same base each replica (duplicates possible)
-                    fam_ip_seqs.append(ip_sequence(ipb, cnt) if ipb else [""]*cnt)
-
-                for fam, fam_ips in zip(node["ifaces"], fam_ip_seqs):
-                    net_id = fam.get("network_id","")
-                    if net_id != "" and isinstance(net_id,int) and valid_nets and net_id not in valid_nets:
-                        st.warning(f"Network {net_id} not found; using manual ID.", icon="⚠️")
-
-                    base = fam.get("iface_base","eth")
-                    cnt  = int(fam.get("count",1))
-
-                    fam_mac_base = normalize_mac(fam.get("mac_base") or node.get("mac_base",""))
-                    if base not in base_ctr: base_ctr[base] = 0
-
-                    for i in range(cnt):
-                        if_name = f"{base}{base_ctr[base]}"; base_ctr[base]+=1
-                        ip_val = fam_ips[i] if i < len(fam_ips) else ""
-                        mac_val = inc_mac(fam_mac_base or "52:54:00:00:00:01", global_mac_counter)
-                        global_mac_counter += 1
-
-                        iface_rows.append([node_id, node_name if include_node_name else "",
-                                           if_name, net_id, ip_val, mac_val])
-
-    st.session_state.nodes_df = add_rows(st.session_state.nodes_df, node_rows, NODE_HEADERS)
-    st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
-    st.success(f"Generated: {len(node_rows)} node(s), {len(iface_rows)} interface(s).")
+st.info("Add asset = create design entry. Apply = append generated rows to previews. Use Clear buttons if you want to re-apply without duplicates.")
