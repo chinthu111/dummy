@@ -1,74 +1,244 @@
 import streamlit as st
 import pandas as pd
-from app.models.schema import NET_HEADERS
-from app.utils.ip import cidr_offset, network_available_hosts, prefix_len
+from copy import deepcopy
+
+from app.models.schema import DEFAULT_ASSET, DEFAULT_NODE, NODE_HEADERS, IFACE_HEADERS
+from app.utils.ip import sanitize_label, safe_replica_offset, suffix_from_template, prefix_len
+from app.utils.mac import inc_mac
+from app.state.alloc import reset_allocation, build_ip_pools, alloc_ip_for
 
 def add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame(rows, columns=headers)
     return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
 
-def render_networks_tab():
-    st.subheader("Networks (Hybrid add/replace, auto-CIDR optional)")
+def render_design_tab():
+    st.subheader("Design (Assets → Nodes → Interface families)")
 
-    # Inputs
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        net_id_base = st.number_input("Base Network ID", min_value=0, value=500, step=1, key="nw_id_base")
-        net_count   = st.number_input("How many networks?", min_value=1, value=3, step=1, key="nw_count")
-        net_name_base = st.text_input("Network name base", value="net", key="nw_name_base")
-        net_name_start= st.number_input("Name counter start", min_value=1, value=1, step=1, key="nw_name_start")
-    with c2:
-        net_type = st.text_input("type", value="unmanaged", key="nw_type")
-        cidr = st.text_input("CIDR (e.g., 10.20.0.0/24)", value="10.20.0.0/24", key="nw_cidr")
-        auto_inc_cidr = st.checkbox("Auto-increment CIDR for each network", value=True)
-    with c3:
-        reserve_first = st.number_input("Reserve FIRST hosts", min_value=0, value=1, step=1, key="nw_res_first")
-        reserve_last  = st.number_input("Reserve LAST hosts", min_value=0, value=0, step=1, key="nw_res_last")
+    left, main, right = st.columns([1.2, 3.2, 1.6])
 
-    # Hybrid mode: Append / Replace
-    mode = st.radio("Add mode", ["Append", "Replace"], horizontal=True, key="nw_add_mode")
+    # Asset selection & actions
+    with left:
+        labels = [f'{a.get("label","Asset")} (x{int(a.get("replicas",1))})' for a in st.session_state.assets]
+        st.session_state.asset_sel = st.selectbox("Select asset", options=list(range(len(st.session_state.assets))),
+                                                  format_func=lambda i: labels[i], key="asset_select")
+        if st.button("➕ Add asset"):
+            st.session_state.assets.append(deepcopy(DEFAULT_ASSET)); st.session_state.asset_sel = len(st.session_state.assets)-1; st.rerun()
+        if st.button("🗐 Duplicate asset"):
+            st.session_state.assets.append(deepcopy(st.session_state.assets[st.session_state.asset_sel])); st.session_state.asset_sel = len(st.session_state.assets)-1; st.rerun()
+        if st.button("🗑️ Remove asset"):
+            if len(st.session_state.assets) > 1:
+                st.session_state.assets.pop(st.session_state.asset_sel); st.session_state.asset_sel = max(0, st.session_state.asset_sel-1); st.rerun()
+        if st.button("🧹 Clear all"):
+            st.session_state.assets = [deepcopy(DEFAULT_ASSET)]; st.session_state.asset_sel = 0; st.rerun()
 
-    if st.button("➕ Apply networks"):
-        rows = []
-        try:
-            for i in range(int(net_count)):
-                cidr_i = cidr_offset(cidr, i) if auto_inc_cidr else cidr
-                rows.append([
-                    int(net_id_base)+i,
-                    f"{net_name_base}{int(net_name_start)+i}",
-                    net_type, "", "", "", "", "", "", "",  # defaults.* cols empty
-                    cidr_i, int(reserve_first), int(reserve_last),
-                    False  # is_mgmt default
-                ])
-        except Exception as e:
-            st.error(f"Failed building networks: {e}")
-            return
+    asset = st.session_state.assets[st.session_state.asset_sel]
 
-        df_new = pd.DataFrame(rows, columns=NET_HEADERS)
-        if mode == "Replace":
-            st.session_state.nets_df = df_new
-            st.success(f"Replaced with {len(rows)} network(s).")
-        else:
-            st.session_state.nets_df = add_rows(st.session_state.nets_df, rows, NET_HEADERS)
-            st.success(f"Appended {len(rows)} network(s).")
+    with main:
+        st.markdown(f"### Editing: **{asset['label']}**")
+        a1, a2, a3 = st.columns([1.4,1,1])
+        with a1:
+            asset["label"] = st.text_input("Asset label", value=asset["label"], key=f"aset_lbl_{st.session_state.asset_sel}")
+        with a2:
+            asset["replicas"] = st.number_input("How many of this asset?", min_value=1, value=int(asset["replicas"]), step=1, key=f"aset_reps_{st.session_state.asset_sel}")
+        with a3:
+            asset["append_asset_index_to_name"] = st.checkbox("Append name suffix", value=bool(asset.get("append_asset_index_to_name", True)),
+                                                              key=f"aset_name_suf_{st.session_state.asset_sel}")
+        st.text_input("Suffix template (use {asset_label}, {replica}, {asset_index})",
+                      value=asset.get("suffix_template","-{asset_label}{replica}"), key=f"aset_suf_tpl_{st.session_state.asset_sel}")
+        asset["suffix_template"] = st.session_state[f"aset_suf_tpl_{st.session_state.asset_sel}"]
 
+        st.markdown("**Network ID remap for replicas (non-MGMT only)**")
+        cR1, cR2 = st.columns(2)
+        with cR1:
+            asset["remap_non_mgmt_ids"] = st.checkbox("Remap non-MGMT network IDs per replica", value=bool(asset.get("remap_non_mgmt_ids", True)), key=f"remap_flag_{st.session_state.asset_sel}")
+        with cR2:
+            asset["network_id_stride"] = st.number_input("Network ID stride (+ per replica)", min_value=1, value=int(asset.get("network_id_stride",1)), step=1, key=f"remap_stride_{st.session_state.asset_sel}")
+
+        st.divider()
+        st.markdown("### Nodes in this asset")
+        networks_available = st.session_state.nets_df["id"].astype(str).tolist()
+
+        nbtn1, nbtn2, _ = st.columns([1,1,6])
+        if nbtn1.button("➕ Add node", key=f"node_add_{st.session_state.asset_sel}"):
+            if asset["nodes"]:
+                last_node = asset["nodes"][-1]
+                new_node = deepcopy(DEFAULT_NODE)
+                try:
+                    last_id = int(last_node.get("id_first_replica", 1000))
+                except Exception:
+                    last_id = 1000
+                new_node["id_first_replica"] = last_id + 1
+            else:
+                new_node = deepcopy(DEFAULT_NODE)
+            asset["nodes"].append(new_node); st.rerun()
+
+        if nbtn2.button("🧹 Clear nodes", key=f"node_clr_{st.session_state.asset_sel}"):
+            asset["nodes"] = []; st.rerun()
+
+        for ni, node in enumerate(asset["nodes"]):
+            with st.expander(f"Node {ni+1}: {node.get('label','')}", expanded=True):
+                r0, r1, r2, r3 = st.columns([1.2,1,1,1])
+                with r0:
+                    node["label"] = st.text_input("Name suffix / label", value=node.get("label",""), key=f"node_lbl_{st.session_state.asset_sel}_{ni}")
+                with r1:
+                    node["id_first_replica"] = st.number_input("Node ID (first replica)", min_value=0, value=int(node.get("id_first_replica",1000)), step=1, key=f"node_id_{st.session_state.asset_sel}_{ni}")
+                with r2:
+                    node["include_node_name"] = st.checkbox("Include node_name", value=bool(node.get("include_node_name",True)), key=f"node_incname_{st.session_state.asset_sel}_{ni}")
+                with r3:
+                    if st.button("Remove node", key=f"node_rm_{st.session_state.asset_sel}_{ni}"):
+                        asset["nodes"].pop(ni); st.rerun()
+
+                o1, o2, _ = st.columns(3)
+                with o1:
+                    node["type"] = st.text_input("node.type", value=node.get("type","compute_node"), key=f"node_type_{st.session_state.asset_sel}_{ni}")
+                    node["nameBase"] = st.text_input("node.nameBase", value=node.get("nameBase","node"), key=f"node_namebase_{st.session_state.asset_sel}_{ni}")
+                    node["tags"] = st.text_input("node.tags (; separated)", value=node.get("tags","designed"), key=f"node_tags_{st.session_state.asset_sel}_{ni}")
+                with o2:
+                    node["templateName"] = st.selectbox("templateName", [
+                        "Linux-ubuntu-20.04lts-v24.01.template",
+                        "Linux-ubuntu-22.04lts-v24.01.template",
+                        "SODENS-VYOS-1.5-v23.11.28.11.13.template"
+                    ], index=1 if node.get("templateName","").startswith("Linux-ubuntu-22") else 0, key=f"node_tmpl_{st.session_state.asset_sel}_{ni}")
+                    node["osType"] = st.selectbox("osType", ["linux","windows","bsd","other"], index=0 if node.get("osType","linux")=="linux" else 0, key=f"node_os_{st.session_state.asset_sel}_{ni}")
+
+                st.markdown("**Interface families**")
+                if st.button("➕ Add family", key=f"fam_add_{st.session_state.asset_sel}_{ni}"):
+                    node["ifaces"].append({"family":"data","network_id":"","iface_base":"eth","count":1}); st.rerun()
+
+                del_idx = None
+                for fi, fam in enumerate(node["ifaces"]):
+                    st.write(f"Family {fi+1}")
+                    f1,f2,f3,f4 = st.columns([1,3,2,1])
+                    with f1:
+                        fam["family"] = st.text_input("Name", value=fam.get("family",""), key=f"fam_name_{st.session_state.asset_sel}_{ni}_{fi}")
+                    with f2:
+                        choice = st.selectbox("Bind network (existing)", options=[""]+networks_available, index=0, key=f"fam_selnet_{st.session_state.asset_sel}_{ni}_{fi}")
+                        manual = st.text_input("OR manual network ID (int)", value=str(fam.get("network_id","")), key=f"fam_manualnet_{st.session_state.asset_sel}_{ni}_{fi}")
+                        fam["network_id"] = int(manual) if manual.strip().isdigit() else (int(choice) if choice else "")
+                    with f3:
+                        fam["iface_base"] = st.text_input("iface base", value=fam.get("iface_base","eth"), key=f"fam_base_{st.session_state.asset_sel}_{ni}_{fi}")
+                    with f4:
+                        fam["count"] = st.number_input("count", min_value=1, value=int(fam.get("count",1)), step=1, key=f"fam_cnt_{st.session_state.asset_sel}_{ni}_{fi}")
+                    if st.button("Remove family", key=f"fam_rm_{st.session_state.asset_sel}_{ni}_{fi}"):
+                        del_idx = fi
+                    st.markdown("---")
+                if del_idx is not None:
+                    node["ifaces"].pop(del_idx); st.rerun()
+
+    with right:
+        st.markdown("### Summary / Apply")
+        total_nodes = sum(len(a["nodes"]) * int(a["replicas"]) for a in st.session_state.assets)
+        total_ifaces = 0; ref_nets = set()
+        for a in st.session_state.assets:
+            per_asset_if = sum(sum(int(f["count"]) for f in n["ifaces"]) for n in a["nodes"])
+            total_ifaces += per_asset_if * int(a["replicas"])
+            for n in a["nodes"]:
+                for f in n["ifaces"]:
+                    if f.get("network_id") != "": ref_nets.add(int(f["network_id"]))
+        st.write(f"Assets: **{len(st.session_state.assets)}**  |  Nodes: **{total_nodes}**  |  Interfaces: **{total_ifaces}**")
+
+        mode = st.selectbox("Apply mode", ["Replace", "Append"], index=0)
+
+        cA, cB = st.columns(2)
+        if cA.button("✅ Apply selected asset"):
+            _apply_assets(mode=mode, only_index=st.session_state.asset_sel)
+        if cB.button("✅ Apply ALL assets"):
+            _apply_assets(mode=mode, only_index=None)
+
+def _apply_assets(mode: str, only_index: int | None):
+    # Reset or keep allocation
+    if mode == "Replace":
+        st.session_state.nodes_df = pd.DataFrame(columns=NODE_HEADERS)
+        st.session_state.ifaces_df = pd.DataFrame(columns=IFACE_HEADERS)
+        from app.state.alloc import reset_allocation
+        reset_allocation(st.session_state)
+
+    # Build/rebuild IP pools (always, in case networks changed)
+    pools = build_ip_pools(st.session_state.nets_df, st.session_state)
+
+    # quick prefix lookup
+    prefix_lookup = {}
     if not st.session_state.nets_df.empty:
-        st.markdown("**Mark MGMT networks (kept same ID across replicas)**")
-        # toggle per row
-        df = st.session_state.nets_df.copy()
-        for i in range(df.shape[0]):
-            df.at[i, "is_mgmt"] = st.checkbox(
-                f'Is MGMT? id={df.at[i,"id"]} name={df.at[i,"name"]}',
-                value=bool(df.at[i,"is_mgmt"]),
-                key=f"mgmt_{i}"
-            )
-        st.session_state.nets_df["is_mgmt"] = df["is_mgmt"]
-        st.dataframe(st.session_state.nets_df, hide_index=True, use_container_width=True)
-
-        # Quick capacity view
-        caps = []
         for _, r in st.session_state.nets_df.iterrows():
-            hosts = network_available_hosts(str(r.get("cidr","") or ""), int(r.get("reserve.first",0) or 0), int(r.get("reserve.last",0) or 0))
-            caps.append({"id": int(r["id"]), "name": r["name"], "cidr": r.get("cidr",""), "usable_hosts": len(hosts), "is_mgmt": bool(r.get("is_mgmt", False))})
-        st.table(pd.DataFrame(caps))
+            try:
+                prefix_lookup[int(r["id"])] = prefix_len(str(r.get("cidr","") or ""), 24)
+            except Exception:
+                pass
+
+    # MGMT IDs set
+    MGMT_IDS = set()
+    if not st.session_state.nets_df.empty:
+        for _, r in st.session_state.nets_df.iterrows():
+            if bool(r.get("is_mgmt", False)):
+                try: MGMT_IDS.add(int(r["id"]))
+                except: pass
+
+    assets_iter = enumerate(st.session_state.assets) if only_index is None else [(only_index, st.session_state.assets[only_index])]
+
+    node_rows, iface_rows = [], []
+    mac_base = "52:54:00:00:00:01"
+
+    for a_idx, aset in assets_iter:
+        asset_label = aset.get("label","Asset")
+        replicas = int(aset.get("replicas", 1))
+        ids_first = [int(n["id_first_replica"]) for n in aset["nodes"]]
+        stride = safe_replica_offset(ids_first)
+
+        append_suffix = bool(aset.get("append_asset_index_to_name", True))
+        suffix_tmpl  = aset.get("suffix_template", "-{asset_label}{replica}")
+
+        remap_flag   = bool(aset.get("remap_non_mgmt_ids", True))
+        id_stride    = int(aset.get("network_id_stride", 1))
+
+        for r in range(1, replicas+1):
+            for n_idx, node in enumerate(aset["nodes"]):
+                node_id = int(node["id_first_replica"]) + ((r-1)*stride)
+                node_name = f"{node.get('nameBase','node')}{node.get('label', n_idx+1)}"
+                if append_suffix:
+                    node_name = f"{node_name}{suffix_from_template(suffix_tmpl, asset_label, r, a_idx+1)}"
+                n_type = node.get("type","compute_node")
+                n_tmpl = node.get("templateName","Linux-ubuntu-22.04lts-v24.01.template")
+                n_os   = node.get("osType","linux")
+                n_tags = node.get("tags","designed")
+                include_node_name = bool(node.get("include_node_name", True))
+                description = f"asset={sanitize_label(asset_label)};replica={r}"
+
+                node_rows.append([node_id, node_name, n_type, n_tmpl, n_os, n_tags, description])
+
+                base_ctr = {}
+                for fam in node["ifaces"]:
+                    base = fam.get("iface_base","eth"); cnt = int(fam.get("count",1))
+                    # Network ID remap: keep MGMT IDs fixed, others add stride*(replica-1) if flag enabled
+                    fam_nid = fam.get("network_id","")
+                    if fam_nid != "" and isinstance(fam_nid, int):
+                        if fam_nid in MGMT_IDS:
+                            net_id_eff = fam_nid
+                        else:
+                            net_id_eff = fam_nid + ( (r-1)*id_stride if remap_flag else 0 )
+                    else:
+                        net_id_eff = fam_nid  # "", no net
+
+                    if base not in base_ctr: base_ctr[base] = 0
+                    for _ in range(cnt):
+                        if_name = f"{base}{base_ctr[base]}"; base_ctr[base] += 1
+                        # IP alloc
+                        if isinstance(net_id_eff, int):
+                            ip_val, err = alloc_ip_for(net_id_eff, st.session_state.ip_pools, prefix_lookup)
+                            if err == "no_hosts":
+                                st.error(f"[{asset_label}] network {net_id_eff} has no CIDR/hosts. Define it in Networks tab.")
+                                return
+                            if err == "exhausted":
+                                st.error(f"[{asset_label}] network {net_id_eff} ran out of IPs.")
+                                return
+                        else:
+                            ip_val = ""
+
+                        # MAC alloc (global monotonic)
+                        mac_val = inc_mac(mac_base, st.session_state.mac_counter); st.session_state.mac_counter += 1
+
+                        iface_rows.append([node_id, node_name if include_node_name else "", if_name, net_id_eff, ip_val, mac_val])
+
+    st.session_state.nodes_df  = add_rows(st.session_state.nodes_df, node_rows, NODE_HEADERS)
+    st.session_state.ifaces_df = add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
+    st.success(f"Generated: {len(node_rows)} node(s), {len(iface_rows)} interface(s).")
