@@ -1,67 +1,80 @@
-import streamlit as st
-import pandas as pd
-from app.models.schema import empty_nodes_df, empty_ifaces_df, empty_networks_df
-from app.ui.networks import render_networks_tab
-from app.ui.design import render_design_tab
+import re
+import ipaddress
 
-st.set_page_config(page_title="Topology CSV Builder (modular)", layout="wide")
+def network_available_hosts(cidr: str, reserve_first: int = 0, reserve_last: int = 0):
+    if not cidr:
+        return []
+    try:
+        net = ipaddress.ip_network(cidr, strict=False)
+        hosts = list(net.hosts()) if net.prefixlen <= 30 else [ipaddress.ip_address(ip) for ip in net]
+        first_cut = max(0, int(reserve_first or 0))
+        last_cut  = max(0, int(reserve_last or 0))
+        usable = hosts[first_cut: len(hosts)-last_cut if last_cut else None]
+        return [str(h) for h in usable]
+    except Exception:
+        return []
 
-# Session init
-if "nodes_df" not in st.session_state:
-    st.session_state.nodes_df = empty_nodes_df()
-if "ifaces_df" not in st.session_state:
-    st.session_state.ifaces_df = empty_ifaces_df()
-if "nets_df" not in st.session_state:
-    st.session_state.nets_df = empty_networks_df()
-if "assets" not in st.session_state:
-    from app.models.schema import DEFAULT_ASSET
-    st.session_state.assets = [DEFAULT_ASSET]
-if "asset_sel" not in st.session_state:
-    st.session_state.asset_sel = 0
+def cidr_offset(base_cidr: str, offset: int) -> str:
+    """
+    Return the CIDR for the subnet 'offset' steps after base_cidr, keeping the same prefix.
+    Example: cidr_offset('10.20.0.0/24', 2) -> '10.20.2.0/24'
+    """
+    net = ipaddress.ip_network(base_cidr, strict=False)
+    if net.version != 4:
+        raise ValueError("Only IPv4 CIDRs supported")
+    block_size = 1 << (32 - net.prefixlen)
+    start = int(net.network_address) + offset * block_size
+    max_start = (1 << 32) - block_size
+    if start > max_start:
+        raise ValueError("CIDR overflow")
+    return f"{ipaddress.IPv4Address(start)}/{net.prefixlen}"
 
-st.title("Topology CSV Builder")
-tabs = st.tabs(["Networks", "Design (Assets)", "Preview & Download"])
+def prefix_len(cidr: str, fallback=24) -> int:
+    try:
+        return ipaddress.ip_network(cidr, strict=False).prefixlen
+    except Exception:
+        return fallback
 
-with tabs[0]:
-    render_networks_tab()
+def sanitize_label(s: str) -> str:
+    s = (s or "").strip()
+    s = re.sub(r"\s+", "_", s)
+    s = re.sub(r"[^A-Za-z0-9_\-\.]", "", s)
+    return s or "asset"
 
-with tabs[1]:
-    render_design_tab()
+def safe_replica_offset(node_ids_in_asset):
+    if not node_ids_in_asset:
+        return 1000
+    mx = max(node_ids_in_asset)
+    digits = max(3, len(str(abs(mx))))
+    return 10 ** digits
 
-with tabs[2]:
-    st.subheader("Preview & Download")
-    c1,c2,c3 = st.columns(3)
+def suffix_from_template(tmpl: str, asset_label: str, replica: int, asset_index: int) -> str:
+    safe = sanitize_label(asset_label)
+    return (
+        tmpl.replace("{asset_label}", safe)
+            .replace("{replica}", str(replica))
+            .replace("{asset_index}", str(asset_index))
+    )
 
-    def to_csv_download(df: pd.DataFrame) -> bytes:
-        import io
-        buf = io.StringIO()
-        df.to_csv(buf, index=False)
-        return buf.getvalue().encode()
 
-    with c1:
-        st.markdown("**nodes.csv**")
-        st.dataframe(st.session_state.nodes_df, hide_index=True, use_container_width=True)
-        c1a, c1b = st.columns(2)
-        with c1a:
-            st.download_button("⬇️ Download nodes.csv", data=to_csv_download(st.session_state.nodes_df),
-                               file_name="nodes.csv", mime="text/csv", key="dl_nodes")
-        with c1b:
-            if st.button("🧹 Clear nodes preview", key="clr_nodes"):
-                st.session_state.nodes_df = empty_nodes_df(); st.rerun()
+def cidr_overlaps(a: str, b: str) -> bool:
+    try:
+        na = ipaddress.ip_network(a, strict=False)
+        nb = ipaddress.ip_network(b, strict=False)
+        return na.overlaps(nb)
+    except Exception:
+        # malformed => be conservative
+        return True
 
-    with c2:
-        st.markdown("**interfaces.csv**")
-        st.dataframe(st.session_state.ifaces_df, hide_index=True, use_container_width=True)
-        c2a, c2b = st.columns(2)
-        with c2a:
-            st.download_button("⬇️ Download interfaces.csv", data=to_csv_download(st.session_state.ifaces_df),
-                               file_name="interfaces.csv", mime="text/csv", key="dl_ifaces")
-        with c2b:
-            if st.button("🧹 Clear interfaces preview", key="clr_ifaces"):
-                st.session_state.ifaces_df = empty_ifaces_df(); st.rerun()
-
-    with c3:
-        st.markdown("**networks.csv**")
-        st.dataframe(st.session_state.nets_df, hide_index=True, use_container_width=True)
-        st.download_button("⬇️ Download networks.csv", data=to_csv_download(st.session_state.nets_df),
-                           file_name="networks.csv", mime="text/csv", key="dl_nets")
+def first_non_overlapping_cidr(template_cidr: str, existing_cidrs: list[str], start_offset: int = 1) -> str:
+    """
+    Starting from template_cidr, try offset=start_offset, start_offset+1, ...
+    Returns the first CIDR that does NOT overlap any in existing_cidrs.
+    Keeps the same prefix length as template_cidr.
+    """
+    offset = max(0, int(start_offset))
+    while True:
+        candidate = cidr_offset(template_cidr, offset)
+        if not any(cidr_overlaps(candidate, x) for x in existing_cidrs if x):
+            return candidate
+        offset += 1
