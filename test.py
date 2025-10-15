@@ -1,40 +1,47 @@
-import pandas as pd
-from copy import deepcopy
+import re, ipaddress
 
-NODE_HEADERS  = ["id","name","type","templateName","osType","tags","description"]
-IFACE_HEADERS = ["node_id","node_name","name","networkId","ipv4Addr","macAddr"]
-NET_HEADERS   = [
-    "id","name","type","maximumBandwidth",
-    "defaults.bandwidth","defaults.latency","defaults.jitter",
-    "defaults.loss","defaults.corruption","defaults.mtu",
-    "cidr","reserve.first","reserve.last","is_mgmt"
-]
+def network_available_hosts(cidr: str, reserve_first: int = 0, reserve_last: int = 0):
+    if not cidr: return []
+    try:
+        net = ipaddress.ip_network(cidr, strict=False)
+        hosts = list(net.hosts()) if net.prefixlen <= 30 else [ipaddress.ip_address(ip) for ip in net]
+        first_cut = max(0, int(reserve_first or 0))
+        last_cut  = max(0, int(reserve_last or 0))
+        usable = hosts[first_cut: len(hosts)-last_cut if last_cut else None]
+        return [str(h) for h in usable]
+    except Exception:
+        return []
 
-def empty_nodes_df():      return pd.DataFrame(columns=NODE_HEADERS)
-def empty_ifaces_df():     return pd.DataFrame(columns=IFACE_HEADERS)
-def empty_networks_df():   return pd.DataFrame(columns=NET_HEADERS)
+def cidr_offset(base_cidr: str, offset: int) -> str:
+    net = ipaddress.ip_network(base_cidr, strict=False)
+    if net.version != 4:
+        raise ValueError("Only IPv4 CIDRs supported")
+    block_size = 1 << (32 - net.prefixlen)
+    start = int(net.network_address) + offset * block_size
+    max_start = (1<<32) - block_size
+    if start > max_start:
+        raise ValueError("CIDR overflow")
+    return f"{ipaddress.IPv4Address(start)}/{net.prefixlen}"
 
-DEFAULT_NODE = {
-    "label": "1",
-    "id_first_replica": 1000,
-    "include_node_name": True,
-    "type": "compute_node",
-    "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
-    "osType": "linux",
-    "nameBase": "node",
-    "tags": "designed",
-    "ifaces": [
-        {"family":"mgmt","network_id":"","iface_base":"mgmt","count":1}
-    ]
-}
+def prefix_len(cidr: str, fallback=24) -> int:
+    try:
+        return ipaddress.ip_network(cidr, strict=False).prefixlen
+    except Exception:
+        return fallback
 
-DEFAULT_ASSET = {
-    "label": "Asset1",
-    "replicas": 1,
-    "append_asset_index_to_name": True,
-    "suffix_template": "-{asset_label}{replica}",
-    # NEW: remap non-MGMT network IDs per replica
-    "remap_non_mgmt_ids": True,
-    "network_id_stride": 1,  # how much to add per replica for non-MGMT nets
-    "nodes": [deepcopy(DEFAULT_NODE)]
-}
+def sanitize_label(s: str) -> str:
+    s = (s or "").strip()
+    s = re.sub(r"\s+", "_", s)
+    s = re.sub(r"[^A-Za-z0-9_\-\.]", "", s)
+    return s or "asset"
+
+def safe_replica_offset(node_ids_in_asset):
+    if not node_ids_in_asset:
+        return 1000
+    mx = max(node_ids_in_asset)
+    digits = max(3, len(str(abs(mx))))
+    return 10 ** digits
+
+def suffix_from_template(tmpl: str, asset_label: str, replica: int, asset_index: int) -> str:
+    safe = sanitize_label(asset_label)
+    return tmpl.replace("{asset_label}", safe).replace("{replica}", str(replica)).replace("{asset_index}", str(asset_index))
