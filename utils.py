@@ -15,28 +15,24 @@ def add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
     return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
 
 # ---------- Global non-MGMT allocator helpers ----------
-def _init_global_nonmgmt_allocator():
+def _recompute_global_nonmgmt_pointer():
     """
-    Initialize the global allocator start pointer from current networks table.
-    We choose next_free_network_id among NON-MGMT rows (max+1 fast path).
+    Recompute the next free NON-MGMT network ID from the current networks table.
+    Run this at the start of every Apply, regardless of mode.
     """
-    if "global_nonmgmt_next_id" not in st.session_state:
-        df = st.session_state.nets_df
-        if df is None or df.empty:
-            st.session_state.global_nonmgmt_next_id = 1
-            return
-        nonmgmt_ids = []
-        try:
-            for _, r in df.iterrows():
-                if bool(r.get("is_mgmt", False)):
-                    continue
-                nonmgmt_ids.append(int(r["id"]))
-        except Exception:
-            pass
-        if not nonmgmt_ids:
-            st.session_state.global_nonmgmt_next_id = 1
-        else:
-            st.session_state.global_nonmgmt_next_id = max(nonmgmt_ids) + 1
+    df = st.session_state.nets_df
+    if df is None or df.empty:
+        st.session_state.global_nonmgmt_next_id = 1
+        return
+    nonmgmt_ids = []
+    try:
+        for _, r in df.iterrows():
+            if bool(r.get("is_mgmt", False)):
+                continue
+            nonmgmt_ids.append(int(r["id"]))
+    except Exception:
+        pass
+    st.session_state.global_nonmgmt_next_id = (max(nonmgmt_ids) + 1) if nonmgmt_ids else 1
 
 def _alloc_global_nonmgmt_id():
     """
@@ -109,8 +105,7 @@ def render_design_tab():
             asset["global_unique_non_mgmt_ids"] = st.checkbox(
                 "Force global uniqueness across ALL assets (recommended)",
                 value=bool(asset.get("global_unique_non_mgmt_ids", True)),
-                help="On first apply of a single asset: use the base non-MGMT IDs. "
-                     "When duplicating (replicas>1 or applying more assets), allocate new non-MGMT IDs globally.",
+                help="First apply uses base non-MGMT IDs. Later replicas/assets get globally next-free non-MGMT IDs.",
                 key=f"global_unique_{st.session_state.asset_sel}"
             )
         with cR2:
@@ -137,11 +132,13 @@ def render_design_tab():
         st.divider()
         st.markdown("### Nodes in this asset")
 
-        # Build readable network options for dropdown: (id_int, label_str)
-        networks_df = st.session_state.nets_df.copy()
-        opts = []
-        if not networks_df.empty:
-            for _, r in networks_df.iterrows():
+        # --- Build stable, readable network selector (by ID, with label map) ---
+        nets = st.session_state.nets_df.copy()
+        id_to_label = {}
+        id_list = []
+
+        if not nets.empty:
+            for _, r in nets.iterrows():
                 try:
                     nid = int(r["id"])
                 except Exception:
@@ -151,8 +148,10 @@ def render_design_tab():
                 label = f"{nid} — {name}" + (f" — {cidr}" if cidr else " — (no CIDR)")
                 if bool(r.get("is_mgmt", False)):
                     label += " [MGMT]"
-                opts.append((nid, label))
-        opts.sort(key=lambda x: x[0])
+                id_to_label[nid] = label
+                id_list.append(nid)
+
+        id_list.sort()
 
         nbtn1, nbtn2, _ = st.columns([1,1,6])
         if nbtn1.button("➕ Add node", key=f"node_add_{st.session_state.asset_sel}"):
@@ -213,22 +212,29 @@ def render_design_tab():
                         fam["family"] = st.text_input("Name", value=fam.get("family",""),
                                                       key=f"fam_name_{st.session_state.asset_sel}_{ni}_{fi}")
                     with f2:
-                        choice = st.selectbox(
+                        # Stable selectbox: options = [None] + id_list; format via id_to_label
+                        current_id = fam.get("network_id", "")
+                        current_id = int(current_id) if isinstance(current_id, (int, str)) and str(current_id).isdigit() else None
+                        try:
+                            idx = 0 if (current_id is None or current_id not in id_list) else (1 + id_list.index(current_id))
+                        except Exception:
+                            idx = 0
+                        sel_id = st.selectbox(
                             "Bind network (existing)",
-                            options=[("", "—")] + opts,
-                            index=0,
-                            format_func=lambda t: t[1] if isinstance(t, tuple) else "—",
+                            options=[None] + id_list,
+                            index=idx,
+                            format_func=lambda v: ("—" if v is None else id_to_label.get(v, str(v))),
                             key=f"fam_selnet_{st.session_state.asset_sel}_{ni}_{fi}"
                         )
                         manual = st.text_input(
                             "OR manual network ID (int)",
-                            value=str(fam.get("network_id","")),
+                            value=(str(fam.get("network_id","")) if current_id is None else ""),
                             key=f"fam_manualnet_{st.session_state.asset_sel}_{ni}_{fi}"
                         )
                         if manual.strip().isdigit():
                             fam["network_id"] = int(manual)
                         else:
-                            fam["network_id"] = choice[0] if isinstance(choice, tuple) and choice[0] != "" else ""
+                            fam["network_id"] = sel_id if sel_id is not None else ""
                     with f3:
                         fam["iface_base"] = st.text_input("iface base", value=fam.get("iface_base","eth"),
                                                           key=f"fam_base_{st.session_state.asset_sel}_{ni}_{fi}")
@@ -244,14 +250,10 @@ def render_design_tab():
     with right:
         st.markdown("### Summary / Apply")
         total_nodes = sum(len(a["nodes"]) * int(a["replicas"]) for a in st.session_state.assets)
-        total_ifaces = 0; ref_nets = set()
+        total_ifaces = 0
         for a in st.session_state.assets:
             per_asset_if = sum(sum(int(f["count"]) for f in n["ifaces"]) for n in a["nodes"])
             total_ifaces += per_asset_if * int(a["replicas"])
-            for n in a["nodes"]:
-                for f in n["ifaces"]:
-                    if f.get("network_id") != "":
-                        ref_nets.add(int(f["network_id"]))
         st.write(f"Assets: **{len(st.session_state.assets)}**  |  Nodes: **{total_nodes}**  |  Interfaces: **{total_ifaces}**")
 
         mode = st.selectbox("Apply mode", ["Replace", "Append"], index=0)
@@ -270,9 +272,9 @@ def _apply_assets(mode: str, only_index: int | None):
         st.session_state.nodes_df = pd.DataFrame(columns=NODE_HEADERS)
         st.session_state.ifaces_df = pd.DataFrame(columns=IFACE_HEADERS)
         reset_allocation(st.session_state)
-        # Reset the global non-MGMT allocator pointer for deterministic runs
-        if "global_nonmgmt_next_id" in st.session_state:
-            del st.session_state["global_nonmgmt_next_id"]
+
+    # Always recompute the global non-MGMT pointer from current nets_df
+    _recompute_global_nonmgmt_pointer()
 
     # Rebuild IP pools (in case networks changed)
     build_ip_pools(st.session_state.nets_df, st.session_state)
@@ -293,9 +295,6 @@ def _apply_assets(mode: str, only_index: int | None):
             if bool(r.get("is_mgmt", False)):
                 try: MGMT_IDS.add(int(r["id"]))
                 except: pass
-
-    # Init global allocator
-    _init_global_nonmgmt_allocator()
 
     # Map for consistency in this apply pass:
     # (asset_index, replica_index, source_net_id) -> effective_new_id
@@ -366,23 +365,21 @@ def _apply_assets(mode: str, only_index: int | None):
                             net_id_eff = fam_nid
                         else:
                             if global_unique:
-                                # RULE:
-                                # - If this is the FIRST asset being applied in this run AND replica==1,
-                                #   then use the EXISTING base ID (NO auto-create). This covers your case (1).
-                                # - Otherwise (replicas>1 OR other assets), allocate a fresh global ID
-                                #   and auto-create if needed. This covers your duplication case (2).
+                                # First asset + first replica: use base IDs (no auto-create)
                                 if (a_idx == first_asset_in_apply) and (r == 1):
-                                    # ensure base exists (no-op if already there)
-                                    net_id_eff = ensure_network_exists(fam_nid, source_id=fam_nid,
-                                                                       MGMT_IDS=MGMT_IDS,
-                                                                       prefix_lookup=prefix_lookup)
+                                    net_id_eff = ensure_network_exists(
+                                        fam_nid, source_id=fam_nid,
+                                        MGMT_IDS=MGMT_IDS, prefix_lookup=prefix_lookup
+                                    )
                                 else:
+                                    # Later replicas/assets: allocate new global ID
                                     map_key = (a_idx, r, fam_nid)
                                     if map_key not in per_apply_mapping:
                                         new_id = _alloc_global_nonmgmt_id()
-                                        net_id_eff = ensure_network_exists(new_id, source_id=fam_nid,
-                                                                           MGMT_IDS=MGMT_IDS,
-                                                                           prefix_lookup=prefix_lookup)
+                                        net_id_eff = ensure_network_exists(
+                                            new_id, source_id=fam_nid,
+                                            MGMT_IDS=MGMT_IDS, prefix_lookup=prefix_lookup
+                                        )
                                         per_apply_mapping[map_key] = net_id_eff
                                     else:
                                         net_id_eff = per_apply_mapping[map_key]
@@ -392,9 +389,10 @@ def _apply_assets(mode: str, only_index: int | None):
                                 if remap_across_assets:
                                     k += replicas_before
                                 net_id_eff = fam_nid + (k * id_stride) if remap_flag else fam_nid
-                                net_id_eff = ensure_network_exists(net_id_eff, source_id=fam_nid,
-                                                                   MGMT_IDS=MGMT_IDS,
-                                                                   prefix_lookup=prefix_lookup)
+                                net_id_eff = ensure_network_exists(
+                                    net_id_eff, source_id=fam_nid,
+                                    MGMT_IDS=MGMT_IDS, prefix_lookup=prefix_lookup
+                                )
                     else:
                         net_id_eff = fam_nid  # "", no network
 
