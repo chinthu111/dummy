@@ -14,10 +14,11 @@ def add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
         return pd.DataFrame(rows, columns=headers)
     return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
 
+# ---------- Global non-MGMT allocator helpers ----------
 def _init_global_nonmgmt_allocator():
     """
-    Initialize the global allocator start pointer based on current networks table.
-    We choose next_free_network_id (prefer max+1) among NON-MGMT rows.
+    Initialize the global allocator start pointer from current networks table.
+    We choose next_free_network_id among NON-MGMT rows (max+1 fast path).
     """
     if "global_nonmgmt_next_id" not in st.session_state:
         df = st.session_state.nets_df
@@ -40,13 +41,13 @@ def _init_global_nonmgmt_allocator():
 def _alloc_global_nonmgmt_id():
     """
     Allocate the next free NON-MGMT network ID globally.
-    It prefers the current pointer; if taken, uses next_free_network_id to skip to a free one.
     """
     df = st.session_state.nets_df
     desired = int(st.session_state.global_nonmgmt_next_id)
     nid = next_free_network_id(df, prefer_id=desired)
     st.session_state.global_nonmgmt_next_id = max(nid + 1, desired + 1)
     return nid
+# ------------------------------------------------------
 
 def render_design_tab():
     st.subheader("Design (Assets → Nodes → Interface families)")
@@ -105,13 +106,20 @@ def render_design_tab():
         st.markdown("**Network ID policy (non-MGMT)**")
         cR1, cR2 = st.columns(2)
         with cR1:
-            asset["remap_non_mgmt_ids"] = st.checkbox(
-                "Remap by stride per replica (old behavior)",
-                value=bool(asset.get("remap_non_mgmt_ids", True)),
-                key=f"remap_flag_{st.session_state.asset_sel}",
-                help="When ON and global uniqueness is OFF, non-MGMT IDs use base + stride per replica."
+            asset["global_unique_non_mgmt_ids"] = st.checkbox(
+                "Force global uniqueness across ALL assets (recommended)",
+                value=bool(asset.get("global_unique_non_mgmt_ids", True)),
+                help="On first apply of a single asset: use the base non-MGMT IDs. "
+                     "When duplicating (replicas>1 or applying more assets), allocate new non-MGMT IDs globally.",
+                key=f"global_unique_{st.session_state.asset_sel}"
             )
         with cR2:
+            # legacy controls (used only if global_unique is OFF)
+            asset["remap_non_mgmt_ids"] = st.checkbox(
+                "Legacy: stride per replica",
+                value=bool(asset.get("remap_non_mgmt_ids", True)),
+                key=f"remap_flag_{st.session_state.asset_sel}"
+            )
             asset["network_id_stride"] = st.number_input(
                 "Stride (+ per replica)",
                 min_value=1,
@@ -119,22 +127,11 @@ def render_design_tab():
                 step=1,
                 key=f"remap_stride_{st.session_state.asset_sel}"
             )
-
-        # NEW: global uniqueness toggle
-        asset["global_unique_non_mgmt_ids"] = st.checkbox(
-            "Force global uniqueness across ALL assets (recommended)",
-            value=bool(asset.get("global_unique_non_mgmt_ids", True)),
-            help="Ignores per-asset stride for non-MGMT and allocates IDs from a global next-free counter. "
-                 "Example: if 600,601,602 exist across other assets, a duplicated asset will start at 603.",
-            key=f"global_unique_{st.session_state.asset_sel}"
-        )
-
-        # Keep legacy cross-asset stride available (used only if global uniqueness is OFF)
+        # legacy cross-asset only when global uniqueness is OFF
         asset["remap_across_assets"] = st.checkbox(
-            "Carry stride across assets (legacy)",
+            "Legacy: carry stride across assets",
             value=bool(asset.get("remap_across_assets", True)),
-            key=f"remap_across_assets_{st.session_state.asset_sel}",
-            help="Only used if global uniqueness is OFF."
+            key=f"remap_across_assets_{st.session_state.asset_sel}"
         )
 
         st.divider()
@@ -216,7 +213,6 @@ def render_design_tab():
                         fam["family"] = st.text_input("Name", value=fam.get("family",""),
                                                       key=f"fam_name_{st.session_state.asset_sel}_{ni}_{fi}")
                     with f2:
-                        # Readable dropdown (id — name — cidr / (no CIDR) — [MGMT])
                         choice = st.selectbox(
                             "Bind network (existing)",
                             options=[("", "—")] + opts,
@@ -279,9 +275,9 @@ def _apply_assets(mode: str, only_index: int | None):
             del st.session_state["global_nonmgmt_next_id"]
 
     # Rebuild IP pools (in case networks changed)
-    pools = build_ip_pools(st.session_state.nets_df, st.session_state)
+    build_ip_pools(st.session_state.nets_df, st.session_state)
 
-    # quick prefix lookup
+    # prefix lookup
     prefix_lookup = {}
     if not st.session_state.nets_df.empty:
         for _, r in st.session_state.nets_df.iterrows():
@@ -298,19 +294,24 @@ def _apply_assets(mode: str, only_index: int | None):
                 try: MGMT_IDS.add(int(r["id"]))
                 except: pass
 
-    # Init global allocator if needed
+    # Init global allocator
     _init_global_nonmgmt_allocator()
 
-    # Map to ensure consistent mapping within one apply pass:
+    # Map for consistency in this apply pass:
     # (asset_index, replica_index, source_net_id) -> effective_new_id
     per_apply_mapping = {}
 
-    assets_iter = enumerate(st.session_state.assets) if only_index is None else [(only_index, st.session_state.assets[only_index])]
+    # Which assets are being applied in this run?
+    if only_index is None:
+        asset_indices = list(range(len(st.session_state.assets)))
+    else:
+        asset_indices = [only_index]
+    first_asset_in_apply = min(asset_indices) if asset_indices else 0
 
     node_rows, iface_rows = [], []
     mac_base = "52:54:00:00:00:01"
 
-    # Legacy "replicas before" (used only if global uniqueness OFF)
+    # legacy stride precompute (used ONLY if global uniqueness is OFF)
     replicas_prefix_sum = []
     running = 0
     for i, a in enumerate(st.session_state.assets):
@@ -320,7 +321,8 @@ def _apply_assets(mode: str, only_index: int | None):
         except Exception:
             running += 1
 
-    for a_idx, aset in assets_iter:
+    for a_idx in asset_indices:
+        aset = st.session_state.assets[a_idx]
         asset_label = aset.get("label","Asset")
         replicas = int(aset.get("replicas", 1))
         ids_first = [int(n["id_first_replica"]) for n in aset["nodes"]]
@@ -329,7 +331,6 @@ def _apply_assets(mode: str, only_index: int | None):
         append_suffix = bool(aset.get("append_asset_index_to_name", True))
         suffix_tmpl  = aset.get("suffix_template", "-{asset_label}{replica}")
 
-        # Policy toggles
         global_unique = bool(aset.get("global_unique_non_mgmt_ids", True))
         remap_flag    = bool(aset.get("remap_non_mgmt_ids", True))
         id_stride     = int(aset.get("network_id_stride", 1))
@@ -365,22 +366,35 @@ def _apply_assets(mode: str, only_index: int | None):
                             net_id_eff = fam_nid
                         else:
                             if global_unique:
-                                # Global unique policy:
-                                # One unique new non-MGMT ID per (asset, replica, source net id)
-                                map_key = (a_idx, r, fam_nid)
-                                if map_key not in per_apply_mapping:
-                                    new_id = _alloc_global_nonmgmt_id()
-                                    # Auto-create the network row using fam_nid as the template
-                                    net_id_eff_created = ensure_network_exists(new_id, source_id=fam_nid, MGMT_IDS=MGMT_IDS, prefix_lookup=prefix_lookup)
-                                    per_apply_mapping[map_key] = net_id_eff_created
-                                net_id_eff = per_apply_mapping[map_key]
+                                # RULE:
+                                # - If this is the FIRST asset being applied in this run AND replica==1,
+                                #   then use the EXISTING base ID (NO auto-create). This covers your case (1).
+                                # - Otherwise (replicas>1 OR other assets), allocate a fresh global ID
+                                #   and auto-create if needed. This covers your duplication case (2).
+                                if (a_idx == first_asset_in_apply) and (r == 1):
+                                    # ensure base exists (no-op if already there)
+                                    net_id_eff = ensure_network_exists(fam_nid, source_id=fam_nid,
+                                                                       MGMT_IDS=MGMT_IDS,
+                                                                       prefix_lookup=prefix_lookup)
+                                else:
+                                    map_key = (a_idx, r, fam_nid)
+                                    if map_key not in per_apply_mapping:
+                                        new_id = _alloc_global_nonmgmt_id()
+                                        net_id_eff = ensure_network_exists(new_id, source_id=fam_nid,
+                                                                           MGMT_IDS=MGMT_IDS,
+                                                                           prefix_lookup=prefix_lookup)
+                                        per_apply_mapping[map_key] = net_id_eff
+                                    else:
+                                        net_id_eff = per_apply_mapping[map_key]
                             else:
                                 # Legacy stride policy
                                 k = (r - 1)
                                 if remap_across_assets:
                                     k += replicas_before
                                 net_id_eff = fam_nid + (k * id_stride) if remap_flag else fam_nid
-                                net_id_eff = ensure_network_exists(net_id_eff, source_id=fam_nid, MGMT_IDS=MGMT_IDS, prefix_lookup=prefix_lookup)
+                                net_id_eff = ensure_network_exists(net_id_eff, source_id=fam_nid,
+                                                                   MGMT_IDS=MGMT_IDS,
+                                                                   prefix_lookup=prefix_lookup)
                     else:
                         net_id_eff = fam_nid  # "", no network
 
