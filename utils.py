@@ -1,138 +1,74 @@
-# app/main.py
 import streamlit as st
+import graphviz
 import pandas as pd
 
-from app.models.schema import (
-    empty_nodes_df,
-    empty_ifaces_df,
-    empty_networks_df,
-    DEFAULT_ASSET,
-)
-from app.ui.networks import render_networks_tab
-from app.ui.design import render_design_tab
-from app.ui.preview import render_preview_tab
+def render_preview_tab():
+    st.subheader("Topology Preview")
 
-
-def _ensure_session_state():
-    """Initialize all session state variables."""
-    ss = st.session_state
-    ss.setdefault("nets_df", empty_networks_df())
-    ss.setdefault("nodes_df", empty_nodes_df())
-    ss.setdefault("ifaces_df", empty_ifaces_df())
-    ss.setdefault("assets", [DEFAULT_ASSET.copy()])
-    ss.setdefault("ip_pools", {})
-    ss.setdefault("mac_counter", 0)
-    ss.setdefault("global_nonmgmt_next_id", 1)
-
-
-def _sidebar_about():
-    """Static sidebar with app info and tips."""
-    with st.sidebar:
-        st.header("Topology CSV Builder")
-        st.caption(
-            "Use this app to design networks and assets, generate CSVs, "
-            "and visualize topology relationships."
-        )
-        st.markdown("---")
-        st.markdown("**Workflow**")
-        st.markdown("1️⃣ Define networks and CIDRs in the **Networks** tab.  \n"
-                    "2️⃣ Design your assets, nodes, and interfaces in **Design**.  \n"
-                    "3️⃣ Use **Preview** for a topology diagram.  \n"
-                    "4️⃣ Check and export CSVs in **CSV Preview**.")
-        st.markdown("---")
-        st.markdown("💡 **Tips**")
-        st.markdown("- Tooltips (ⓘ) explain each field.")
-        st.markdown("- MGMT networks retain IDs across assets.")
-        st.markdown("- Global uniqueness keeps IPs & IDs conflict-free.")
-
-
-def render_csv_preview():
-    """Render the CSV preview tab."""
-    st.subheader("CSV Data Preview")
-
-    nets_df = st.session_state.nets_df
-    nodes_df = st.session_state.nodes_df
+    nodes_df  = st.session_state.nodes_df
     ifaces_df = st.session_state.ifaces_df
+    nets_df   = st.session_state.nets_df
+    assets    = st.session_state.assets
 
-    if nets_df.empty and nodes_df.empty and ifaces_df.empty:
-        st.info("No data yet — generate networks and assets first.")
+    if nodes_df.empty or ifaces_df.empty or nets_df.empty:
+        st.info("Generate nodes + interfaces (Apply) to see the preview.")
         return
 
-    st.markdown("### 🧩 Networks")
-    if nets_df.empty:
-        st.caption("_No networks defined._")
+    # ---- Collect asset names (unique) ----
+    asset_labels = sorted({a.get("label", "Asset") for a in assets})
+    selected_asset = st.selectbox(
+        "Select asset to preview",
+        options=["All Assets"] + asset_labels,
+        index=0,
+        help="Choose which asset’s topology to display. ‘All Assets’ shows the entire topology."
+    )
+
+    # ---- Filter dataframes ----
+    if selected_asset != "All Assets":
+        # Filter by asset label present in the description or name
+        mask = nodes_df["description"].str.contains(f"asset={selected_asset}", na=False)
+        nodes_df = nodes_df[mask]
+        node_ids = nodes_df["id"].tolist()
+        ifaces_df = ifaces_df[ifaces_df["node_id"].isin(node_ids)]
     else:
-        st.dataframe(nets_df, use_container_width=True, hide_index=True)
+        node_ids = nodes_df["id"].tolist()
 
-    st.markdown("### 🖥️ Nodes")
-    if nodes_df.empty:
-        st.caption("_No nodes generated yet._")
-    else:
-        st.dataframe(nodes_df, use_container_width=True, hide_index=True)
+    # ---- Build lookup for networks ----
+    nets = {}
+    for _, r in nets_df.iterrows():
+        try:
+            nid = int(r["id"])
+        except Exception:
+            continue
+        label = f'{r.get("name","net")}\\n{r.get("cidr","") or ""}'
+        is_mgmt = bool(r.get("is_mgmt", False))
+        nets[nid] = {"label": label, "is_mgmt": is_mgmt}
 
-    st.markdown("### 🔗 Interfaces")
-    if ifaces_df.empty:
-        st.caption("_No interfaces generated yet._")
-    else:
-        st.dataframe(ifaces_df, use_container_width=True, hide_index=True)
+    # ---- Build the graph ----
+    dot = graphviz.Digraph(engine="dot")
+    dot.attr(rankdir="LR")
+    dot.attr("node", fontname="Helvetica")
 
-    st.markdown("---")
-    st.subheader("⬇️ Download CSVs")
+    # Nodes (boxes)
+    for _, n in nodes_df.iterrows():
+        nid = f'node_{n["id"]}'
+        label = f'{n["name"]}\\n{n.get("templateName","")}'
+        dot.node(nid, label=label, shape="box", style="filled", fillcolor="#DDF2FF")
 
-    dl1, dl2, dl3 = st.columns(3)
-    with dl1:
-        st.download_button(
-            "Download networks.csv",
-            data=nets_df.to_csv(index=False).encode("utf-8"),
-            file_name="networks.csv",
-            mime="text/csv",
-            disabled=nets_df.empty,
-        )
-    with dl2:
-        st.download_button(
-            "Download nodes.csv",
-            data=nodes_df.to_csv(index=False).encode("utf-8"),
-            file_name="nodes.csv",
-            mime="text/csv",
-            disabled=nodes_df.empty,
-        )
-    with dl3:
-        st.download_button(
-            "Download interfaces.csv",
-            data=ifaces_df.to_csv(index=False).encode("utf-8"),
-            file_name="interfaces.csv",
-            mime="text/csv",
-            disabled=ifaces_df.empty,
-        )
+    # Networks (ellipses)
+    for nid, meta in nets.items():
+        color = "#C7F5C1" if meta["is_mgmt"] else "#EFEFEF"
+        dot.node(f"net_{nid}", label=meta["label"], shape="ellipse", style="filled", fillcolor=color)
 
+    # Edges (iface name)
+    for _, i in ifaces_df.iterrows():
+        try:
+            n_id = int(i["node_id"])
+            net_id = int(i["networkId"])
+        except Exception:
+            continue
+        iface_label = str(i.get("name", ""))
+        if n_id in node_ids:
+            dot.edge(f"node_{n_id}", f"net_{net_id}", label=iface_label)
 
-def main():
-    st.set_page_config(page_title="Topology CSV Builder", layout="wide")
-    _ensure_session_state()
-    _sidebar_about()
-
-    st.title("Topology CSV Builder")
-
-    stats_cols = st.columns(3)
-    with stats_cols[0]:
-        st.metric("Networks", value=len(st.session_state.nets_df))
-    with stats_cols[1]:
-        st.metric("Nodes (generated)", value=len(st.session_state.nodes_df))
-    with stats_cols[2]:
-        st.metric("Interfaces (generated)", value=len(st.session_state.ifaces_df))
-
-    # Main tabs
-    tabs = st.tabs(["Networks", "Design", "Preview", "CSV Preview"])
-
-    with tabs[0]:
-        render_networks_tab()
-    with tabs[1]:
-        render_design_tab()
-    with tabs[2]:
-        render_preview_tab()
-    with tabs[3]:
-        render_csv_preview()
-
-
-if __name__ == "__main__":
-    main()
+    st.graphviz_chart(dot, use_container_width=True)
