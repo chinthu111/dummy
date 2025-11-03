@@ -1,52 +1,102 @@
+# app/main.py
 import streamlit as st
-import graphviz
 import pandas as pd
 
-def render_preview_tab():
-    st.subheader("Topology Preview")
+from app.models.schema import (
+    empty_nodes_df,
+    empty_ifaces_df,
+    empty_networks_df,
+    DEFAULT_ASSET,
+)
+from app.ui.networks import render_networks_tab
+from app.ui.design import render_design_tab
+from app.ui.preview import render_preview_tab
 
-    nodes_df  = st.session_state.nodes_df
-    ifaces_df = st.session_state.ifaces_df
-    nets_df   = st.session_state.nets_df
 
-    if nodes_df.empty or ifaces_df.empty or nets_df.empty:
-        st.info("Generate nodes + interfaces (Apply) to see the preview.")
-        return
+def _ensure_session_state():
+    ss = st.session_state
+    ss.setdefault("nets_df", empty_networks_df())
+    ss.setdefault("nodes_df", empty_nodes_df())
+    ss.setdefault("ifaces_df", empty_ifaces_df())
+    ss.setdefault("assets", [DEFAULT_ASSET.copy()])
+    # allocation/session helpers
+    ss.setdefault("ip_pools", {})          # built by build_ip_pools()
+    ss.setdefault("mac_counter", 0)        # increments per interface created
+    # optional global allocator pointer (recomputed in Design apply)
+    ss.setdefault("global_nonmgmt_next_id", 1)
 
-    # Build lookup for networks
-    nets = {}
-    for _, r in nets_df.iterrows():
-        try:
-            nid = int(r["id"])
-        except Exception:
-            continue
-        label = f'{r.get("name","net")}\\n{r.get("cidr","") or ""}'
-        is_mgmt = bool(r.get("is_mgmt", False))
-        nets[nid] = {"label": label, "is_mgmt": is_mgmt}
 
-    dot = graphviz.Digraph(engine="dot")
-    dot.attr(rankdir="LR")
-    dot.attr("node", fontname="Helvetica")
+def _sidebar_about():
+    with st.sidebar:
+        st.header("Topology CSV Builder")
+        st.caption(
+            "Design networks, build assets/nodes, and preview relationships. "
+            "Use **Networks** first to define IDs and CIDRs, then **Design** to build assets, "
+            "and **Preview** to visualize the result."
+        )
+        st.markdown("---")
+        st.markdown("**Tips**")
+        st.markdown("- Use tooltips (ⓘ) and inline errors for guidance.")
+        st.markdown("- Mark MGMT networks in the Networks tab for stable IDs.")
+        st.markdown("- In Design, first apply uses base non-MGMT IDs; duplicates allocate new IDs.")
 
-    # Nodes (boxes)
-    for _, n in nodes_df.iterrows():
-        nid = f'node_{n["id"]}'
-        label = f'{n["name"]}\\n{n.get("templateName","")}'
-        dot.node(nid, label=label, shape="box", style="filled", fillcolor="#DDF2FF")
 
-    # Networks (ellipses)
-    for nid, meta in nets.items():
-        color = "#C7F5C1" if meta["is_mgmt"] else "#EFEFEF"
-        dot.node(f"net_{nid}", label=meta["label"], shape="ellipse", style="filled", fillcolor=color)
+def main():
+    st.set_page_config(page_title="Topology CSV Builder", layout="wide")
+    _ensure_session_state()
+    _sidebar_about()
 
-    # Edges (iface name)
-    for _, i in ifaces_df.iterrows():
-        try:
-            n_id = int(i["node_id"])
-            net_id = int(i["networkId"])
-        except Exception:
-            continue
-        iface_label = str(i.get("name",""))
-        dot.edge(f"node_{n_id}", f"net_{net_id}", label=iface_label)
+    # Top title / quick stats
+    st.title("Topology CSV Builder")
+    stats_cols = st.columns(3)
+    with stats_cols[0]:
+        st.metric("Networks", value=len(st.session_state.nets_df.index))
+    with stats_cols[1]:
+        st.metric("Nodes (generated)", value=len(st.session_state.nodes_df.index))
+    with stats_cols[2]:
+        st.metric("Interfaces (generated)", value=len(st.session_state.ifaces_df.index))
 
-    st.graphviz_chart(dot, use_container_width=True)
+    # Tabs
+    tabs = st.tabs(["Networks", "Design", "Preview"])
+
+    with tabs[0]:
+        render_networks_tab()
+
+    with tabs[1]:
+        render_design_tab()
+
+    with tabs[2]:
+        render_preview_tab()
+
+    # Optional: simple downloads for current DataFrames (CSV)
+    st.markdown("---")
+    st.subheader("Downloads")
+    dl1, dl2, dl3 = st.columns(3)
+    with dl1:
+        st.download_button(
+            "Download networks.csv",
+            data=st.session_state.nets_df.to_csv(index=False).encode("utf-8"),
+            file_name="networks.csv",
+            mime="text/csv",
+            disabled=st.session_state.nets_df.empty,
+        )
+    with dl2:
+        st.download_button(
+            "Download nodes.csv",
+            data=st.session_state.nodes_df.to_csv(index=False).encode("utf-8"),
+            file_name="nodes.csv",
+            mime="text/csv",
+            disabled=st.session_state.nodes_df.empty,
+        )
+    with dl3:
+        st.download_button(
+            "Download interfaces.csv",
+            data=st.session_state.ifaces_df.to_csv(index=False).encode("utf-8"),
+            file_name="interfaces.csv",
+            mime="text/csv",
+            disabled=st.session_state.ifaces_df.empty,
+        )
+
+
+if __name__ == "__main__":
+    main()
