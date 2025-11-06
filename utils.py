@@ -3,8 +3,7 @@ import streamlit as st
 import graphviz
 import pandas as pd
 
-
-# ---- helpers ---------------------------------------------------------------
+# --- helpers --------------------------------------------------------------
 
 def _asset_labels():
     return sorted({a.get("label", "Asset") for a in st.session_state.assets})
@@ -19,6 +18,19 @@ def _filter_by_asset(nodes_df: pd.DataFrame, ifaces_df: pd.DataFrame, asset_labe
     ifaces_f = ifaces_df[ifaces_df["node_id"].isin(node_ids)].copy()
     return nodes_f, ifaces_f
 
+def _to_bool(v) -> bool:
+    """
+    Robust truthiness for values coming from CSV/DF:
+    True/1/'true'/'True'/'1'/'yes'/'y' -> True
+    False/0/'false'/'False'/'0'/'no'/'n' or empty -> False
+    """
+    if isinstance(v, bool):
+        return v
+    if v is None:
+        return False
+    s = str(v).strip().lower()
+    return s in ("1", "true", "yes", "y", "t")
+
 def _nets_lookup():
     nets_df = st.session_state.nets_df
     nets = {}
@@ -30,14 +42,13 @@ def _nets_lookup():
             except Exception:
                 continue
             label = f'{r.get("name","net")}\\n{r.get("cidr","") or ""}'
-            is_mgmt = bool(r.get("is_mgmt", False))
+            is_mgmt = _to_bool(r.get("is_mgmt", False))
             nets[nid] = {"label": label, "is_mgmt": is_mgmt}
             if is_mgmt:
                 mgmt_ids.add(nid)
     return nets, mgmt_ids
 
-
-# ---- main renderer ---------------------------------------------------------
+# --- main ----------------------------------------------------------------
 
 def render_preview_tab():
     st.subheader("Topology Preview")
@@ -59,7 +70,18 @@ def render_preview_tab():
     )
 
     nodes_f, ifaces_f = _filter_by_asset(nodes_df, ifaces_df, None if asset_choice == "All Assets" else asset_choice)
-    nets, mgmt_ids = _nets_lookup()
+    nets, mgmt_ids_all = _nets_lookup()
+
+    # Determine which MGMT rails are actually used in the filtered view
+    used_mgmt_ids = set()
+    if not ifaces_f.empty:
+        for _, irow in ifaces_f.iterrows():
+            try:
+                nid = int(irow["networkId"])
+            except Exception:
+                continue
+            if nid in mgmt_ids_all:
+                used_mgmt_ids.add(nid)
 
     # Graph settings (simple + readable)
     dot = graphviz.Digraph(engine="dot")
@@ -80,13 +102,13 @@ def render_preview_tab():
                 pass
         by_asset.setdefault(label, []).append(n)
 
-    # Draw shared MGMT rails (one per MGMT id)
+    # Draw only the MGMT rails that are USED in this filtered view
     rail_color = "#E8FFF0"
-    for nid, meta in nets.items():
-        if nid in mgmt_ids:
-            dot.node(f"rail_{nid}",
-                     label=f"{meta['label']}\\n(id={nid})",
-                     shape="box", style="filled,rounded", fillcolor=rail_color)
+    for nid in sorted(used_mgmt_ids):
+        meta = nets.get(nid, {"label": f"id={nid}", "is_mgmt": True})
+        dot.node(f"rail_{nid}",
+                 label=f"{meta['label']}\\n(id={nid})",
+                 shape="box", style="filled,rounded", fillcolor=rail_color)
 
     # Draw each asset cluster
     for asset_label, node_rows in by_asset.items():
@@ -97,13 +119,15 @@ def render_preview_tab():
             # local non-mgmt networks used in this asset
             node_ids = {int(n["id"]) for n in node_rows}
             ifaces_this = ifaces_f[ifaces_f["node_id"].isin(node_ids)]
+
             local_nonmgmt = set()
             for _, irow in ifaces_this.iterrows():
                 try:
                     nid = int(irow["networkId"])
                 except Exception:
                     continue
-                if nid not in mgmt_ids and nid in nets:
+                # Non-mgmt if NOT in mgmt set
+                if nid not in mgmt_ids_all and nid in nets:
                     local_nonmgmt.add(nid)
 
             for nid in sorted(local_nonmgmt):
@@ -131,7 +155,8 @@ def render_preview_tab():
                         net_id = None
 
                     # Interface diamond color: MGMT green, non-MGMT orange
-                    iface_color = "#E4FFE4" if (net_id in mgmt_ids) else "#FFEFD6"
+                    is_mgmt_iface = (net_id in mgmt_ids_all)
+                    iface_color = "#E4FFE4" if is_mgmt_iface else "#FFEFD6"
 
                     iface_node_id = f"iface_{node_id}_{idx}"
                     idx += 1
@@ -143,11 +168,13 @@ def render_preview_tab():
                     )
                     c.edge(f"node_{node_id}", iface_node_id, arrowhead="none")
 
-                    # connect to rail or local ellipse
+                    # connect to rail or local ellipse (only if present)
                     if net_id is not None and net_id in nets:
-                        if net_id in mgmt_ids:
-                            dot.edge(iface_node_id, f"rail_{net_id}", arrowhead="none")
+                        if is_mgmt_iface:
+                            if net_id in used_mgmt_ids:
+                                dot.edge(iface_node_id, f"rail_{net_id}", arrowhead="none")
                         else:
+                            # ensure the local ellipse node exists
                             c.edge(iface_node_id, f"asset_{asset_label}_net_{net_id}", arrowhead="none")
 
     st.graphviz_chart(dot, use_container_width=True)
