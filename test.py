@@ -1,130 +1,99 @@
-# app/ui/json_tab.py
-import json
-import streamlit as st
-from pathlib import Path
-from collections import OrderedDict
+# scripts/generate_topology.py
+import pandas as pd
 
-# Reuse your backend modules
-try:
-    from scripts.validate_topology_csvs import validate_csv_bundle
-except Exception as e:
-    validate_csv_bundle = None
-    _val_import_err = e
+def _ensure_df(df, name):
+    if isinstance(df, pd.DataFrame):
+        return df
+    raise ValueError(f"{name} must be a pandas.DataFrame")
 
-try:
-    from scripts.generate_topology import generate_topology
-except Exception as e:
-    generate_topology = None
-    _gen_import_err = e
+def _as_dfs(arg=None, **kwargs):
+    if isinstance(arg, dict):
+        return arg["networks"], arg["nodes"], arg["interfaces"]
+    return kwargs["networks"], kwargs["nodes"], kwargs["interfaces"]
 
-DEFAULT_SCHEMA_URL = "https://test.com/schema-01/schema#"
+def generate_topology(arg=None, sort_keys=False, **kwargs):
+    """
+    Returns a dict with keys: nodes, networks, interfaces (ordering preserved by caller if needed).
+    Caller may wrap this in an OrderedDict to prepend `$schema`.
+    """
+    networks, nodes, interfaces = _as_dfs(arg, **kwargs)
 
-def _as_dfs():
-    return {
-        "networks": st.session_state.nets_df.copy(),
-        "nodes":    st.session_state.nodes_df.copy(),
-        "interfaces": st.session_state.ifaces_df.copy(),
-    }
+    # Sanitize dataframes
+    networks = networks.copy()
+    nodes = nodes.copy()
+    interfaces = interfaces.copy()
 
-def _render_issues(issues):
-    if not issues:
-        return
-    if isinstance(issues, dict):
-        for k, v in issues.items():
-            st.markdown(f"**{k}**")
-            if isinstance(v, (list, tuple)):
-                for item in v:
-                    st.write(f"• {item}")
-            else:
-                st.write(f"• {v}")
-    elif isinstance(issues, (list, tuple)):
-        for item in issues:
-            st.write(f"• {item}")
-    else:
-        st.write(str(issues))
-
-def render_json_tab():
-    st.subheader("Topology JSON")
-
-    if any(df.empty for df in [st.session_state.nets_df, st.session_state.nodes_df, st.session_state.ifaces_df]):
-        st.info("Generate CSVs (Networks + Design → Apply) before producing JSON.")
-        return
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Networks", len(st.session_state.nets_df))
-    c2.metric("Nodes", len(st.session_state.nodes_df))
-    c3.metric("Interfaces", len(st.session_state.ifaces_df))
-
-    st.markdown("---")
-    schema_url = st.text_input("Schema URL (appears as first key `$schema`)", value=DEFAULT_SCHEMA_URL)
-    go = st.button("✅ Validate & Generate JSON")
-
-    if validate_csv_bundle is None or generate_topology is None:
-        st.error("Backend modules not found. Ensure `scripts/validate_topology_csvs.py` and `scripts/generate_topology.py` are importable.")
-        if validate_csv_bundle is None:
-            st.exception(_val_import_err)
-        if generate_topology is None:
-            st.exception(_gen_import_err)
-        return
-
-    if go:
-        dfs = _as_dfs()
-        # 1) Validate first
+    # Build nodes list
+    nodes_list = []
+    if not nodes.empty:
         try:
-            ok, issues = validate_csv_bundle(dfs)
-        except TypeError:
+            nodes["id"] = nodes["id"].astype(int)
+        except Exception:
+            pass
+        for _, r in nodes.sort_values(by=["id"]).iterrows():
+            nodes_list.append({
+                "id": int(r["id"]),
+                "name": r.get("name",""),
+                "type": r.get("type",""),
+                "templateName": r.get("templateName",""),
+                "osType": r.get("osType",""),
+                "tags": [t.strip() for t in str(r.get("tags","")).split(";") if t.strip()],
+                "description": r.get("description",""),
+            })
+
+    # Build networks list
+    nets_list = []
+    if not networks.empty:
+        try:
+            networks["id"] = networks["id"].astype(int)
+        except Exception:
+            pass
+        for _, r in networks.sort_values(by=["id"]).iterrows():
+            nets_list.append({
+                "id": int(r["id"]),
+                "name": r.get("name",""),
+                "type": r.get("type",""),
+                "maximumBandwidth": r.get("maximumBandwidth",""),
+                "defaults": {
+                    "bandwidth": r.get("defaults.bandwidth",""),
+                    "latency": r.get("defaults.latency",""),
+                    "jitter": r.get("defaults.jitter",""),
+                    "loss": r.get("defaults.loss",""),
+                    "corruption": r.get("defaults.corruption",""),
+                    "mtu": r.get("defaults.mtu",""),
+                },
+                "cidr": r.get("cidr",""),
+                "reserve": {
+                    "first": int(r.get("reserve.first",0) or 0),
+                    "last": int(r.get("reserve.last",0) or 0),
+                },
+                "is_mgmt": bool(r.get("is_mgmt", False)),
+            })
+
+    # Build interfaces list
+    ifaces_list = []
+    if not interfaces.empty:
+        try:
+            interfaces["node_id"] = interfaces["node_id"].astype(int)
+        except Exception:
+            pass
+        for _, r in interfaces.sort_values(by=["node_id","name"]).iterrows():
+            net_val = r.get("networkId","")
             try:
-                ok, issues = validate_csv_bundle(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"])
-            except Exception as e:
-                st.error("Validation call failed."); st.exception(e); return
-        except Exception as e:
-            st.error("Validation failed unexpectedly."); st.exception(e); return
+                net_val = int(net_val)
+            except Exception:
+                net_val = ""
+            ifaces_list.append({
+                "node_id": int(r["node_id"]),
+                "node_name": r.get("node_name",""),
+                "name": r.get("name",""),
+                "networkId": net_val,
+                "ipv4Address": r.get("ipv4Address",""),
+                "macAddress": r.get("macAddress",""),
+            })
 
-        if not ok:
-            st.error("Validation failed. Please fix the following:"); _render_issues(issues); return
-        st.success("Validation passed.")
-
-        # 2) Generate topology (as dict/lists)
-        try:
-            topo_payload = generate_topology(dfs, sort_keys=False)  # we will control key order via OrderedDict
-        except TypeError:
-            topo_payload = generate_topology(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"], sort_keys=False)
-        except Exception as e:
-            st.error("Generation failed."); st.exception(e); return
-
-        # Inject $schema as the FIRST key (=> second line in JSON)
-        ordered = OrderedDict()
-        ordered["$schema"] = schema_url.strip()
-        # ensure stable order for the rest: nodes, networks, interfaces in this order
-        ordered["nodes"] = topo_payload.get("nodes", [])
-        ordered["networks"] = topo_payload.get("networks", [])
-        ordered["interfaces"] = topo_payload.get("interfaces", [])
-
-        st.session_state.topology_json = ordered
-        st.session_state.topology_json_bytes = json.dumps(ordered, indent=2, ensure_ascii=False)  # keep order, no sort_keys
-
-        # Also write to ./data/topology.json for external consumers/API
-        try:
-            root = Path(__file__).resolve().parents[2]  # .../topology-builder/
-            data_dir = root / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            out_path = data_dir / "topology.json"
-            out_path.write_text(st.session_state.topology_json_bytes, encoding="utf-8")
-            st.success(f"Wrote {out_path}")
-        except Exception as e:
-            st.warning(f"Could not write to data/topology.json: {e}")
-
-        st.success("Topology JSON generated.")
-
-    if "topology_json" in st.session_state and st.session_state.topology_json:
-        with st.expander("Preview JSON", expanded=False):
-            st.json(st.session_state.topology_json)
-
-        st.download_button(
-            "⬇️ Download topology.json",
-            data=st.session_state.topology_json_bytes,
-            file_name="topology.json",
-            mime="application/json",
-        )
-    else:
-        st.info("Click **Validate & Generate JSON** to create and save `data/topology.json`.")
+    return {
+        "nodes": nodes_list,
+        "networks": nets_list,
+        "interfaces": ifaces_list,
+    }
