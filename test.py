@@ -1,167 +1,95 @@
+import json
 import streamlit as st
-import graphviz
-import pandas as pd
-import math
-from app.utils.ip import sanitize_label
 
-def _asset_labels():
-    return sorted({a.get("label", "Asset") for a in st.session_state.assets})
+try:
+    from scripts.validate_topology_csvs import validate_csv_bundle
+except Exception as e:
+    validate_csv_bundle = None
+    _val_err = e
 
-def _parse_asset(desc: str) -> str:
-    if not isinstance(desc, str):
-        return ""
-    if "asset=" not in desc:
-        return ""
-    try:
-        return desc.split("asset=",1)[1].split(";",1)[0]
-    except Exception:
-        return ""
+try:
+    from scripts.generate_topology import generate_topology
+except Exception as e:
+    generate_topology = None
+    _gen_err = e
 
-def _to_bool(v) -> bool:
-    if isinstance(v, bool):
-        return v
-    if v is None:
-        return False
-    return str(v).strip().lower() in ("1","true","t","yes","y")
+def _dfs():
+    return {
+        "networks": st.session_state.nets_df.copy(),
+        "nodes": st.session_state.nodes_df.copy(),
+        "interfaces": st.session_state.ifaces_df.copy(),
+    }
 
-def _to_int_or_none(v):
-    if v is None: return None
-    try:
-        if isinstance(v, float) and math.isnan(v): return None
-    except Exception: pass
-    s = str(v).strip()
-    if not s: return None
-    if s.lstrip("-").isdigit():
-        try: return int(s)
-        except Exception: return None
-    return None
+def _issues_out(issues):
+    if not issues: return
+    if isinstance(issues, dict):
+        for k,v in issues.items():
+            st.markdown(f"**{k}**")
+            if isinstance(v, (list,tuple)):
+                for it in v: st.write(f"• {it}")
+            else:
+                st.write(f"• {v}")
+    elif isinstance(issues, (list,tuple)):
+        for it in issues: st.write(f"• {it}")
+    else:
+        st.write(str(issues))
 
-def _nets_lookup():
-    df = st.session_state.nets_df
-    nets, mgmt = {}, set()
-    if not df.empty:
-        for _, r in df.iterrows():
-            nid = _to_int_or_none(r.get("id"))
-            if nid is None: continue
-            name = (r.get("name") or "net"); cidr = (r.get("cidr") or "")
-            mg = _to_bool(r.get("is_mgmt", False))
-            nets[nid] = {"label": f"{name}\\n{cidr}", "is_mgmt": mg}
-            if mg: mgmt.add(nid)
-    return nets, mgmt
-
-def _clean_ifaces(df: pd.DataFrame) -> pd.DataFrame:
-    if df.empty: return df.copy()
-    df2 = df.copy()
-    df2["networkId"] = df2["networkId"].apply(_to_int_or_none)
-    df2 = df2[df2["networkId"].notnull()].copy()
-    df2["name"] = df2["name"].astype(str)
-    return df2.drop_duplicates(subset=["node_id", "name", "networkId"])
-
-def _filter_by_asset_strict(nodes_df: pd.DataFrame, ifaces_df: pd.DataFrame, asset_choice: str):
-    if asset_choice == "All Assets":
-        nodes = nodes_df.copy()
-        nodes["asset_san"] = nodes["description"].apply(_parse_asset)
-        ifaces = ifaces_df.merge(nodes[["id","asset_san"]], left_on="node_id", right_on="id", how="inner")
-        return nodes, ifaces
-    target = sanitize_label(asset_choice)
-    nodes = nodes_df.copy()
-    nodes["asset_san"] = nodes["description"].apply(_parse_asset)
-    nodes_f = nodes[nodes["asset_san"] == target].copy()
-    ifaces_join = ifaces_df.merge(nodes[["id","asset_san"]], left_on="node_id", right_on="id", how="inner")
-    ifaces_f = ifaces_join[ifaces_join["asset_san"] == target].copy()
-    return nodes_f, ifaces_f
-
-def render_preview_tab():
-    st.subheader("Topology Preview")
-    nodes_df  = st.session_state.nodes_df
-    ifaces_df = st.session_state.ifaces_df
-    nets_df   = st.session_state.nets_df
-    if nodes_df.empty or ifaces_df.empty or nets_df.empty:
-        st.info("Generate nodes + interfaces (Apply) to see the preview.")
+def render_json_tab():
+    st.subheader("Topology JSON")
+    if any(df.empty for df in [st.session_state.nets_df, st.session_state.nodes_df, st.session_state.ifaces_df]):
+        st.info("Generate CSVs first (Networks + Design → Apply).")
         return
 
-    choice = st.selectbox("Asset", options=["All Assets"] + _asset_labels(), index=0)
-    ifaces_clean = _clean_ifaces(ifaces_df)
-    nodes_f, ifaces_f = _filter_by_asset_strict(nodes_df, ifaces_clean, choice)
-    nets, mgmt_ids = _nets_lookup()
+    c1,c2,c3 = st.columns(3)
+    c1.metric("Networks", len(st.session_state.nets_df))
+    c2.metric("Nodes", len(st.session_state.nodes_df))
+    c3.metric("Interfaces", len(st.session_state.ifaces_df))
+    st.markdown("---")
 
-    used_mgmt = set()
-    for _, irow in ifaces_f.iterrows():
-        nid = _to_int_or_none(irow.get("networkId"))
-        if nid is not None and nid in mgmt_ids:
-            used_mgmt.add(nid)
+    if validate_csv_bundle is None or generate_topology is None:
+        st.error("Missing backend modules: scripts/validate_topology_csvs.py or scripts/generate_topology.py")
+        if validate_csv_bundle is None: st.exception(_val_err)
+        if generate_topology is None: st.exception(_gen_err)
+        return
 
-    dot = graphviz.Digraph(engine="dot")
-    dot.attr(rankdir="LR")
-    dot.attr("graph", splines="spline", pad="0.1", nodesep="0.28", ranksep="0.4")
-    dot.attr("node", fontname="Helvetica", fontsize="10")
-    dot.attr("edge", fontsize="9")
+    if st.button("✅ Validate & Generate JSON"):
+        dfs = _dfs()
+        try:
+            ok, issues = validate_csv_bundle(dfs)
+        except TypeError:
+            ok, issues = validate_csv_bundle(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"])
+        except Exception as e:
+            st.error("Validation failed unexpectedly.")
+            st.exception(e)
+            return
 
-    # group nodes by asset_san
-    by_asset = {}
-    for _, n in nodes_f.iterrows():
-        key = n.get("asset_san") or "asset"
-        by_asset.setdefault(key, []).append(n)
+        if not ok:
+            st.error("Validation failed:")
+            _issues_out(issues)
+            return
+        st.success("Validation passed.")
 
-    rail_color = "#E8FFF0"
-    for nid in sorted(used_mgmt):
-        meta = nets.get(nid, {"label": f"id={nid}", "is_mgmt": True})
-        dot.node(f"rail_{nid}", label=f"{meta['label']}\\n(id={nid})",
-                 shape="box", style="filled,rounded", fillcolor=rail_color)
+        try:
+            topo = generate_topology(dfs, sort_keys=True)
+        except TypeError:
+            topo = generate_topology(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"], sort_keys=True)
+        except Exception as e:
+            st.error("Generation failed.")
+            st.exception(e)
+            return
 
-    human_by_san = {sanitize_label(a.get("label","Asset")): a.get("label","Asset") for a in st.session_state.assets}
+        st.session_state.topology_json = topo
+        st.session_state.topology_json_bytes = json.dumps(topo, indent=2, sort_keys=True).encode("utf-8")
+        st.success("Topology JSON generated.")
 
-    for asset_san, node_rows in by_asset.items():
-        disp = human_by_san.get(asset_san, asset_san)
-        with dot.subgraph(name=f"cluster_{asset_san}") as c:
-            c.attr(label=disp, style="rounded", color="#C9D4FF")
-            c.attr(fontsize="12", labelloc="t")
-
-            node_ids = {int(n["id"]) for n in node_rows}
-            if_this = ifaces_f[ifaces_f["node_id"].isin(node_ids)].copy()
-
-            local_nonmgmt = set()
-            for _, irow in if_this.iterrows():
-                nid = _to_int_or_none(irow.get("networkId"))
-                if nid is not None and (nid in nets) and (nid not in mgmt_ids):
-                    local_nonmgmt.add(nid)
-
-            for nid in sorted(local_nonmgmt):
-                meta = nets[nid]
-                c.node(f"asset_{asset_san}_net_{nid}",
-                       label=f"{meta['label']}\\n(id={nid})",
-                       shape="ellipse", style="filled", fillcolor="#F6F6F6")
-
-            for n in node_rows:
-                node_id = int(n["id"])
-                node_name = n["name"]
-                tmpl = n.get("templateName","")
-                c.node(f"node_{node_id}", label=f"{node_name}\\n{tmpl}",
-                       shape="box", style="filled,rounded", fillcolor="#DDF2FF")
-
-                n_if = if_this[if_this["node_id"] == node_id].copy()
-                if not n_if.empty:
-                    n_if = n_if.sort_values(by=["name","networkId"])
-
-                for idx, (_, irow) in enumerate(n_if.iterrows()):
-                    iface_name = str(irow.get("name","") or "")
-                    net_id = irow.get("networkId")
-                    is_mgmt = (net_id in mgmt_ids)
-                    iface_color = "#E4FFE4" if is_mgmt else "#FFEFD6"
-
-                    iface_node_id = f"iface_{node_id}_{idx}"
-                    c.node(iface_node_id, label=iface_name, shape="diamond",
-                           style="filled", fillcolor=iface_color, fontsize="8",
-                           width="0.25", height="0.25")
-                    c.edge(f"node_{node_id}", iface_node_id, arrowhead="none")
-
-                    if net_id in nets:
-                        if is_mgmt:
-                            if net_id in used_mgmt:
-                                dot.edge(iface_node_id, f"rail_{net_id}", arrowhead="none")
-                        else:
-                            if net_id in local_nonmgmt:
-                                c.edge(iface_node_id, f"asset_{asset_san}_net_{net_id}", arrowhead="none")
-
-    st.graphviz_chart(dot, use_container_width=True)
-    st.caption("Legend: 🟩 green ◇ = MGMT interface, 🟧 orange ◇ = non-MGMT interface, rounded box = Asset/Node, ellipse = non-MGMT network, right boxes = MGMT rails.")
+    if "topology_json" in st.session_state and st.session_state.topology_json:
+        with st.expander("Preview JSON", expanded=False):
+            st.json(st.session_state.topology_json)
+        st.download_button(
+            "⬇️ Download topology.json",
+            data=st.session_state.topology_json_bytes,
+            file_name="topology.json",
+            mime="application/json",
+        )
+    else:
+        st.info("Click **Validate & Generate JSON** to produce the file.")
