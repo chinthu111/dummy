@@ -1,39 +1,29 @@
+import re
 import ipaddress
-import streamlit as st
 
-def reset_allocation(ss=None):
-    ss = ss or st.session_state
-    ss.ip_pools = {}
-    ss.mac_counter = 0
+def sanitize_label(lbl: str) -> str:
+    s = (lbl or "").strip().lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s)
+    return s.strip("-")
 
-def build_ip_pools(nets_df, ss=None):
-    ss = ss or st.session_state
-    pools = {}
-    for _, r in nets_df.iterrows():
-        try:
-            nid = int(r["id"])
-        except Exception:
-            continue
-        cidr = str(r.get("cidr","") or "")
-        if not cidr:
-            pools[nid] = []
-            continue
-        try:
-            net = ipaddress.ip_network(cidr, strict=False)
-            hosts = list(net.hosts())
-        except Exception:
-            hosts = []
-        first_res = int(r.get("reserve.first", 0) or 0)
-        last_res  = int(r.get("reserve.last", 0) or 0)
-        usable = hosts[first_res: len(hosts)-last_res if last_res>0 else None]
-        pools[nid] = [str(h) + f"/{net.prefixlen}" for h in usable]
-    ss.ip_pools = pools
-    return pools
+def prefix_len(cidr: str, default: int = 24) -> int:
+    try:
+        return ipaddress.ip_network(cidr, strict=False).prefixlen
+    except Exception:
+        return default
 
-def alloc_ip_for(net_id: int, pools: dict, prefix_lookup: dict[int,int]):
-    if net_id not in pools:
-        return "", "no_hosts"
-    pool = pools[net_id]
-    if not pool:
-        return "", "exhausted"
-    return pool.pop(0), None
+def first_non_overlapping_cidr(template_cidr: str, existing: list[str], start_offset: int = 1) -> str:
+    """Use same prefixlen as template; bump network number until non-overlap."""
+    try:
+        base = ipaddress.ip_network(template_cidr, strict=False)
+    except Exception:
+        base = ipaddress.ip_network("10.100.0.0/24", strict=False)
+    step = 1 << (32 - base.prefixlen)
+    used = [ipaddress.ip_network(c, strict=False) for c in existing if c]
+    i = max(0, int(start_offset))
+    while True:
+        new_net_int = int(base.network_address) + i * step
+        new_net = ipaddress.ip_network((new_net_int, base.prefixlen))
+        if all(not new_net.overlaps(u) for u in used):
+            return str(new_net)
+        i += 1
