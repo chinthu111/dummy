@@ -1,59 +1,93 @@
-# app/main.py
-import streamlit as st
-from app.models.schema import empty_nodes_df, empty_ifaces_df, empty_networks_df, DEFAULT_ASSET
-from app.ui.networks import render_networks_tab
-from app.ui.design import render_design_tab
-from app.ui.preview import render_preview_tab
-from app.ui.json_tab import render_json_tab
+# scripts/generate_topology.py
+import pandas as pd
+import json
 
-def _ensure_session():
-    ss = st.session_state
-    ss.setdefault("nets_df", empty_networks_df())
-    ss.setdefault("nodes_df", empty_nodes_df())
-    ss.setdefault("ifaces_df", empty_ifaces_df())
-    ss.setdefault("assets", [DEFAULT_ASSET.copy()])
-    ss.setdefault("ip_pools", {})
-    ss.setdefault("mac_counter", 0)
-    ss.setdefault("global_nonmgmt_next_id", 1)
+def _ensure_df(df, name):
+    if isinstance(df, pd.DataFrame):
+        return df
+    raise TypeError(f"{name} must be a pandas DataFrame")
 
-def _sidebar():
-    with st.sidebar:
-        st.header("Topology CSV Builder")
-        st.caption("Define networks, design assets/nodes, preview relationships, and generate JSON.")
-        st.markdown("---")
-        st.markdown("**Flow**")
-        st.markdown("1. Networks → Add CIDRs (IDs auto-gen).")
-        st.markdown("2. Design → Assets + Nodes + Families.")
-        st.markdown("3. Preview → Sanity check graph.")
-        st.markdown("4. Topology JSON → Validate then generate.")
-        st.markdown("---")
-        st.markdown("MGMT nets are shared rails; non-MGMT remap on replicas.")
+def _norm_inputs(arg, **kwargs):
+    if isinstance(arg, dict):
+        nets = _ensure_df(arg["networks"], "networks")
+        nodes = _ensure_df(arg["nodes"], "nodes")
+        ifaces = _ensure_df(arg["interfaces"], "interfaces")
+        return nets, nodes, ifaces
+    nets = _ensure_df(kwargs["networks"], "networks")
+    nodes = _ensure_df(kwargs["nodes"], "nodes")
+    ifaces = _ensure_df(kwargs["interfaces"], "interfaces")
+    return nets, nodes, ifaces
 
-def render_csv_preview():
-    st.subheader("CSV Data Preview")
-    st.markdown("### Networks")
-    st.dataframe(st.session_state.nets_df, use_container_width=True, hide_index=True)
-    st.markdown("### Nodes")
-    st.dataframe(st.session_state.nodes_df, use_container_width=True, hide_index=True)
-    st.markdown("### Interfaces")
-    st.dataframe(st.session_state.ifaces_df, use_container_width=True, hide_index=True)
+def generate_topology(arg=None, sort_keys=True, **kwargs):
+    nets, nodes, ifaces = _norm_inputs(arg, **kwargs)
 
-def main():
-    st.set_page_config(page_title="Topology CSV Builder", layout="wide")
-    _ensure_session(); _sidebar()
-    st.title("Topology CSV Builder")
+    # normalize NaNs to empty strings
+    nets = nets.fillna("")
+    nodes = nodes.fillna("")
+    ifaces = ifaces.fillna("")
 
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Networks", len(st.session_state.nets_df))
-    k2.metric("Nodes", len(st.session_state.nodes_df))
-    k3.metric("Interfaces", len(st.session_state.ifaces_df))
+    # Nodes dict
+    nodes_list = []
+    for _, r in nodes.sort_values(by=["id"]).iterrows():
+        node = {
+            "id": int(r["id"]),
+            "name": r["name"],
+            "type": r.get("type",""),
+            "templateName": r.get("templateName",""),
+            "osType": r.get("osType",""),
+            "tags": [t.strip() for t in str(r.get("tags","")).split(";") if t.strip()],
+            "description": r.get("description",""),
+        }
+        nodes_list.append(node)
 
-    tabs = st.tabs(["Networks", "Design", "Preview", "CSV Preview", "Topology JSON"])
-    with tabs[0]: render_networks_tab()
-    with tabs[1]: render_design_tab()
-    with tabs[2]: render_preview_tab()
-    with tabs[3]: render_csv_preview()
-    with tabs[4]: render_json_tab()
+    # Networks dict
+    nets_list = []
+    for _, r in nets.sort_values(by=["id"]).iterrows():
+        n = {
+            "id": int(r["id"]),
+            "name": r.get("name",""),
+            "type": r.get("type",""),
+            "maximumBandwidth": r.get("maximumBandwidth",""),
+            "defaults": {
+                "bandwidth": r.get("defaults.bandwidth",""),
+                "latency": r.get("defaults.latency",""),
+                "jitter": r.get("defaults.jitter",""),
+                "loss": r.get("defaults.loss",""),
+                "corruption": r.get("defaults.corruption",""),
+                "mtu": r.get("defaults.mtu",""),
+            },
+            "cidr": r.get("cidr",""),
+            "reserve": {
+                "first": int(r.get("reserve.first",0) or 0),
+                "last": int(r.get("reserve.last",0) or 0),
+            },
+            "is_mgmt": bool(r.get("is_mgmt", False)),
+        }
+        nets_list.append(n)
 
-if __name__ == "__main__":
-    main()
+    # Interfaces
+    ifaces_list = []
+    # ensure numeric where possible
+    try:
+        ifaces = ifaces.copy()
+        ifaces["node_id"] = ifaces["node_id"].astype(int)
+    except Exception:
+        pass
+    for _, r in ifaces.sort_values(by=["node_id","name"]).iterrows():
+        ent = {
+            "node_id": int(r["node_id"]),
+            "node_name": r.get("node_name",""),
+            "name": r.get("name",""),
+            "networkId": int(r["networkId"]) if str(r.get("networkId","")).strip().isdigit() else "",
+            "ipv4Address": r.get("ipv4Address",""),
+            "macAddress": r.get("macAddress",""),
+        }
+        ifaces_list.append(ent)
+
+    topo = {
+        "nodes": nodes_list,
+        "networks": nets_list,
+        "interfaces": ifaces_list,
+    }
+    # return dict (Streamlit takes care of JSON dump)
+    return topo
