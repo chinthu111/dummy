@@ -1,50 +1,48 @@
+import streamlit as st
 
+class IdAllocator:
+    """Global ID allocator living in session state. Deterministic bump-on-collision."""
+    def __init__(self):
+        self.used_node_ids = set()
+        self.used_net_ids = set()
+        self.next_node_id = 1000
+        self.next_net_id  = 500
 
-import pandas as pd
+    def reset_nodes(self):
+        self.used_node_ids = set()
+        self.next_node_id = 1000
 
-NETWORK_HEADERS = [
-    "id", "name", "type",
-    "maximumBandwidth",
-    "defaults.bandwidth", "defaults.latency", "defaults.jitter",
-    "defaults.loss", "defaults.corruption", "defaults.mtu",
-    "cidr", "reserve.first", "reserve.last",
-    "is_mgmt"
-]
+    def reset_nets(self):
+        self.used_net_ids = set()
+        self.next_net_id = 500
 
-NODE_HEADERS = [
-    "id", "name", "type", "templateName", "osType", "tags", "description"
-]
+    def reserve_nodes(self, ids):
+        for i in ids:
+            if isinstance(i, int):
+                self.used_node_ids.add(i)
 
-IFACE_HEADERS = [
-    "node_id", "node_name", "name", "networkId", "ipv4Addr", "macAddr"
-]
+    def reserve_nets(self, ids):
+        for i in ids:
+            if isinstance(i, int):
+                self.used_net_ids.add(i)
 
-def empty_networks_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=NETWORK_HEADERS)
+    def alloc_node_id(self, prefer: int | None = None) -> int:
+        candidate = int(prefer) if prefer is not None else int(self.next_node_id)
+        while candidate in self.used_node_ids:
+            candidate += 1
+        self.used_node_ids.add(candidate)
+        self.next_node_id = candidate + 1
+        return candidate
 
-def empty_nodes_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=NODE_HEADERS)
+    def alloc_net_id(self, prefer: int | None = None) -> int:
+        candidate = int(prefer) if prefer is not None else int(self.next_net_id)
+        while candidate in self.used_net_ids:
+            candidate += 1
+        self.used_net_ids.add(candidate)
+        self.next_net_id = candidate + 1
+        return candidate
 
-def empty_ifaces_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=IFACE_HEADERS)
-
-DEFAULT_ASSET = {
-    "label": "Asset1",
-    "replicas": 1,
-    "append_asset_index_to_name": True,
-    "nodes": []  # each: DEFAULT NODE like a empty dict
-}
-
-DEFAULT_NODE = {
-    "label": "1",
-    "nameBase": "node",
-    "type": "compute_node",
-    "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
-    "osType": "linux",
-    "tags": "designed",
-    "include_node_name": True,
-    # families:
-    "ifaces": [
-        # {"family":"mgmt","network_id": "", "iface_base":"eth","count":1}
-    ]
-}
+def get_id_allocator() -> IdAllocator:
+    if "id_alloc" not in st.session_state:
+        st.session_state.id_alloc = IdAllocator()
+    return st.session_state.id_alloc
