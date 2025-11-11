@@ -1,28 +1,17 @@
-# app/utils/validate.py
-import ipaddress
+# app/utils/netids.py
 import pandas as pd
 
-def is_valid_cidr(c: str) -> bool:
+def used_network_ids(df: pd.DataFrame) -> set:
+    if df is None or df.empty or "id" not in df.columns:
+        return set()
     try:
-        ipaddress.ip_network(c, strict=False)
-        return True
+        return set(df["id"].astype(int).tolist())
     except Exception:
-        return False
+        return set(df["id"].tolist())
 
-def cidr_host_capacity(c: str) -> int:
-    try:
-        net = ipaddress.ip_network(c, strict=False)
-        return len(list(net.hosts()))
-    except Exception:
-        return 0
-
-def reserved_ok(total_hosts: int, reserve_first: int, reserve_last: int) -> bool:
-    return (reserve_first or 0) + (reserve_last or 0) < (total_hosts or 0)
-
-def has_duplicate_ids(df: pd.DataFrame, col: str = "id") -> bool:
-    if df is None or df.empty or col not in df.columns:
-        return False
-    try:
-        return df[col].astype(int).duplicated().any()
-    except Exception:
-        return df[col].duplicated().any()
+def next_free_network_id(df: pd.DataFrame, prefer_id: int | None = None) -> int:
+    used = used_network_ids(df)
+    nid = prefer_id if prefer_id is not None else (max(used) + 1 if used else 500)
+    while nid in used:
+        nid += 1
+    return nid
