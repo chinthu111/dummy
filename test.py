@@ -1,97 +1,130 @@
-# app/ui/networks.py
+# app/ui/json_tab.py
+import json
 import streamlit as st
-import pandas as pd
+from pathlib import Path
+from collections import OrderedDict
 
-from app.models.schema import NETWORK_HEADERS
-from app.utils.validate import is_valid_cidr, cidr_host_capacity, reserved_ok, has_duplicate_ids
-from app.state.alloc import alloc_network_id, register_existing_ids_from_tables
-from app.utils.ip import first_non_overlapping_cidr
+# Reuse your backend modules
+try:
+    from scripts.validate_topology_csvs import validate_csv_bundle
+except Exception as e:
+    validate_csv_bundle = None
+    _val_import_err = e
 
-def _add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
-    if df.empty:
-        return pd.DataFrame(rows, columns=headers)
-    return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
+try:
+    from scripts.generate_topology import generate_topology
+except Exception as e:
+    generate_topology = None
+    _gen_import_err = e
 
-def _existing_cidrs(df: pd.DataFrame) -> list[str]:
-    if df is None or df.empty or "cidr" not in df.columns:
-        return []
-    return [str(c) for c in df["cidr"].fillna("").tolist() if str(c)]
+DEFAULT_SCHEMA_URL = "https://test.com/schema-01/schema#"
 
-def render_networks_tab():
-    st.subheader("Networks (IDs auto-generated)")
+def _as_dfs():
+    return {
+        "networks": st.session_state.nets_df.copy(),
+        "nodes":    st.session_state.nodes_df.copy(),
+        "interfaces": st.session_state.ifaces_df.copy(),
+    }
+
+def _render_issues(issues):
+    if not issues:
+        return
+    if isinstance(issues, dict):
+        for k, v in issues.items():
+            st.markdown(f"**{k}**")
+            if isinstance(v, (list, tuple)):
+                for item in v:
+                    st.write(f"• {item}")
+            else:
+                st.write(f"• {v}")
+    elif isinstance(issues, (list, tuple)):
+        for item in issues:
+            st.write(f"• {item}")
+    else:
+        st.write(str(issues))
+
+def render_json_tab():
+    st.subheader("Topology JSON")
+
+    if any(df.empty for df in [st.session_state.nets_df, st.session_state.nodes_df, st.session_state.ifaces_df]):
+        st.info("Generate CSVs (Networks + Design → Apply) before producing JSON.")
+        return
 
     c1, c2, c3 = st.columns(3)
-    with c1:
-        name = st.text_input("Network name", value="net")
-        ntype = st.text_input("Type", value="unmanaged", help="Free text")
-        is_mgmt = st.checkbox("Is MGMT network?", value=False,
-                              help="MGMT is shared across assets; non-MGMT remaps for replicas.")
-    with c2:
-        cidr = st.text_input("CIDR (e.g., 10.20.0.0/24)", value="10.20.0.0/24")
-        reserve_first = st.number_input("Reserve FIRST hosts", min_value=0, value=1, step=1)
-        reserve_last = st.number_input("Reserve LAST hosts", min_value=0, value=0, step=1)
-    with c3:
-        max_bw = st.text_input("maximumBandwidth", value="")
-        defaults_bandwidth = st.text_input("defaults.bandwidth", value="")
-        defaults_latency = st.text_input("defaults.latency", value="")
+    c1.metric("Networks", len(st.session_state.nets_df))
+    c2.metric("Nodes", len(st.session_state.nodes_df))
+    c3.metric("Interfaces", len(st.session_state.ifaces_df))
 
-    # Inline validation
-    valid = is_valid_cidr(cidr)
-    if not valid:
-        st.error("❌ Invalid CIDR.")
-    else:
-        cap = cidr_host_capacity(cidr)
-        if not reserved_ok(cap, reserve_first, reserve_last):
-            st.error(f"❌ Reserved hosts exceed usable hosts ({cap}).")
+    st.markdown("---")
+    schema_url = st.text_input("Schema URL (appears as first key `$schema`)", value=DEFAULT_SCHEMA_URL)
+    go = st.button("✅ Validate & Generate JSON")
 
-    # Create / auto-bump CIDR if duplicate or overlapping
-    if st.button("➕ Add network"):
-        if not valid:
-            st.error("Fix CIDR to add.")
-        else:
-            existing = _existing_cidrs(st.session_state.nets_df)
-            # If the requested CIDR already exists or overlaps, pick the next non-overlapping of same size
-            suggested = first_non_overlapping_cidr(cidr, existing, start_offset=0)
-            if suggested != cidr:
-                st.info(f"CIDR {cidr} overlaps/existed. Using next available: {suggested}")
-            nid = alloc_network_id()  # auto-ID
-            row = [
-                nid, name, ntype,
-                max_bw,
-                defaults_bandwidth, defaults_latency, "", "", "", "",
-                suggested, int(reserve_first), int(reserve_last),
-                bool(is_mgmt),
-            ]
-            st.session_state.nets_df = _add_rows(st.session_state.nets_df, [row], NETWORK_HEADERS)
-            register_existing_ids_from_tables()
-            st.success(f"Added network id={nid}")
+    if validate_csv_bundle is None or generate_topology is None:
+        st.error("Backend modules not found. Ensure `scripts/validate_topology_csvs.py` and `scripts/generate_topology.py` are importable.")
+        if validate_csv_bundle is None:
+            st.exception(_val_import_err)
+        if generate_topology is None:
+            st.exception(_gen_import_err)
+        return
 
-    st.markdown("### Defined networks")
-    if not st.session_state.nets_df.empty:
-        st.dataframe(st.session_state.nets_df, hide_index=True, use_container_width=True)
-        if has_duplicate_ids(st.session_state.nets_df, "id"):
-            st.warning("⚠️ Duplicate network IDs — allocator will auto-bump on Apply.")
-
-        # Simple delete control
-        st.markdown("#### Remove a network")
-        ids = []
-        labels = {}
-        for _, r in st.session_state.nets_df.iterrows():
+    if go:
+        dfs = _as_dfs()
+        # 1) Validate first
+        try:
+            ok, issues = validate_csv_bundle(dfs)
+        except TypeError:
             try:
-                nid = int(r["id"])
-                cid = str(r.get("cidr","") or "")
-                nm  = str(r.get("name","") or "net")
-                labels[nid] = f"{nid} — {nm} — {cid}"
-                ids.append(nid)
-            except Exception:
-                continue
-        ids.sort()
-        if ids:
-            del_id = st.selectbox("Select network to delete", options=ids,
-                                  format_func=lambda i: labels.get(i, str(i)))
-            if st.button("🗑️ Delete"):
-                st.session_state.nets_df = st.session_state.nets_df[st.session_state.nets_df["id"].astype(int) != int(del_id)]
-                register_existing_ids_from_tables()
-                st.success(f"Deleted network {del_id}")
+                ok, issues = validate_csv_bundle(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"])
+            except Exception as e:
+                st.error("Validation call failed."); st.exception(e); return
+        except Exception as e:
+            st.error("Validation failed unexpectedly."); st.exception(e); return
+
+        if not ok:
+            st.error("Validation failed. Please fix the following:"); _render_issues(issues); return
+        st.success("Validation passed.")
+
+        # 2) Generate topology (as dict/lists)
+        try:
+            topo_payload = generate_topology(dfs, sort_keys=False)  # we will control key order via OrderedDict
+        except TypeError:
+            topo_payload = generate_topology(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"], sort_keys=False)
+        except Exception as e:
+            st.error("Generation failed."); st.exception(e); return
+
+        # Inject $schema as the FIRST key (=> second line in JSON)
+        ordered = OrderedDict()
+        ordered["$schema"] = schema_url.strip()
+        # ensure stable order for the rest: nodes, networks, interfaces in this order
+        ordered["nodes"] = topo_payload.get("nodes", [])
+        ordered["networks"] = topo_payload.get("networks", [])
+        ordered["interfaces"] = topo_payload.get("interfaces", [])
+
+        st.session_state.topology_json = ordered
+        st.session_state.topology_json_bytes = json.dumps(ordered, indent=2, ensure_ascii=False)  # keep order, no sort_keys
+
+        # Also write to ./data/topology.json for external consumers/API
+        try:
+            root = Path(__file__).resolve().parents[2]  # .../topology-builder/
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            out_path = data_dir / "topology.json"
+            out_path.write_text(st.session_state.topology_json_bytes, encoding="utf-8")
+            st.success(f"Wrote {out_path}")
+        except Exception as e:
+            st.warning(f"Could not write to data/topology.json: {e}")
+
+        st.success("Topology JSON generated.")
+
+    if "topology_json" in st.session_state and st.session_state.topology_json:
+        with st.expander("Preview JSON", expanded=False):
+            st.json(st.session_state.topology_json)
+
+        st.download_button(
+            "⬇️ Download topology.json",
+            data=st.session_state.topology_json_bytes,
+            file_name="topology.json",
+            mime="application/json",
+        )
     else:
-        st.info("No networks yet. Add one above.")
+        st.info("Click **Validate & Generate JSON** to create and save `data/topology.json`.")
