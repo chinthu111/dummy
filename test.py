@@ -1,93 +1,59 @@
-# app/ui/json_tab.py
-import json
+# app/main.py
 import streamlit as st
+from app.models.schema import empty_nodes_df, empty_ifaces_df, empty_networks_df, DEFAULT_ASSET
+from app.ui.networks import render_networks_tab
+from app.ui.design import render_design_tab
+from app.ui.preview import render_preview_tab
+from app.ui.json_tab import render_json_tab
 
-try:
-    from scripts.validate_topology_csvs import validate_csv_bundle
-except Exception as e:
-    validate_csv_bundle = None
-    _val_import_err = e
+def _ensure_session():
+    ss = st.session_state
+    ss.setdefault("nets_df", empty_networks_df())
+    ss.setdefault("nodes_df", empty_nodes_df())
+    ss.setdefault("ifaces_df", empty_ifaces_df())
+    ss.setdefault("assets", [DEFAULT_ASSET.copy()])
+    ss.setdefault("ip_pools", {})
+    ss.setdefault("mac_counter", 0)
+    ss.setdefault("global_nonmgmt_next_id", 1)
 
-try:
-    from scripts.generate_topology import generate_topology
-except Exception as e:
-    generate_topology = None
-    _gen_import_err = e
+def _sidebar():
+    with st.sidebar:
+        st.header("Topology CSV Builder")
+        st.caption("Define networks, design assets/nodes, preview relationships, and generate JSON.")
+        st.markdown("---")
+        st.markdown("**Flow**")
+        st.markdown("1. Networks → Add CIDRs (IDs auto-gen).")
+        st.markdown("2. Design → Assets + Nodes + Families.")
+        st.markdown("3. Preview → Sanity check graph.")
+        st.markdown("4. Topology JSON → Validate then generate.")
+        st.markdown("---")
+        st.markdown("MGMT nets are shared rails; non-MGMT remap on replicas.")
 
-def _dfs():
-    return {
-        "networks": st.session_state.nets_df.copy(),
-        "nodes": st.session_state.nodes_df.copy(),
-        "interfaces": st.session_state.ifaces_df.copy(),
-    }
+def render_csv_preview():
+    st.subheader("CSV Data Preview")
+    st.markdown("### Networks")
+    st.dataframe(st.session_state.nets_df, use_container_width=True, hide_index=True)
+    st.markdown("### Nodes")
+    st.dataframe(st.session_state.nodes_df, use_container_width=True, hide_index=True)
+    st.markdown("### Interfaces")
+    st.dataframe(st.session_state.ifaces_df, use_container_width=True, hide_index=True)
 
-def _render_issues(issues):
-    if not issues:
-        return
-    if isinstance(issues, dict):
-        for k, v in issues.items():
-            st.markdown(f"**{k}**")
-            if isinstance(v, (list, tuple)):
-                for it in v: st.write(f"• {it}")
-            else:
-                st.write(f"• {v}")
-    elif isinstance(issues, (list, tuple)):
-        for it in issues: st.write(f"• {it}")
-    else:
-        st.write(str(issues))
+def main():
+    st.set_page_config(page_title="Topology CSV Builder", layout="wide")
+    _ensure_session(); _sidebar()
+    st.title("Topology CSV Builder")
 
-def render_json_tab():
-    st.subheader("Topology JSON")
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Networks", len(st.session_state.nets_df))
+    k2.metric("Nodes", len(st.session_state.nodes_df))
+    k3.metric("Interfaces", len(st.session_state.ifaces_df))
 
-    if any(df.empty for df in [st.session_state.nets_df, st.session_state.nodes_df, st.session_state.ifaces_df]):
-        st.info("Generate CSVs (Networks + Design → Apply) before producing JSON.")
-        return
+    tabs = st.tabs(["Networks", "Design", "Preview", "CSV Preview", "Topology JSON"])
+    with tabs[0]: render_networks_tab()
+    with tabs[1]: render_design_tab()
+    with tabs[2]: render_preview_tab()
+    with tabs[3]: render_csv_preview()
+    with tabs[4]: render_json_tab()
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Networks", len(st.session_state.nets_df))
-    c2.metric("Nodes", len(st.session_state.nodes_df))
-    c3.metric("Interfaces", len(st.session_state.ifaces_df))
-
-    st.markdown("---")
-    run = st.button("✅ Validate & Generate JSON")
-
-    if validate_csv_bundle is None or generate_topology is None:
-        st.error("Missing backend scripts. Ensure scripts/validate_topology_csvs.py and scripts/generate_topology.py are importable.")
-        if validate_csv_bundle is None: st.exception(_val_import_err)
-        if generate_topology is None: st.exception(_gen_import_err)
-        return
-
-    if run:
-        dfs = _dfs()
-        # Validate first
-        try:
-            ok, issues = validate_csv_bundle(dfs)
-        except TypeError:
-            ok, issues = validate_csv_bundle(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"])
-        if not ok:
-            st.error("Validation failed. Fix issues below:")
-            _render_issues(issues); return
-        st.success("Validation passed.")
-
-        # Generate JSON
-        try:
-            topo = generate_topology(dfs, sort_keys=True)
-        except TypeError:
-            topo = generate_topology(networks=dfs["networks"], nodes=dfs["nodes"], interfaces=dfs["interfaces"], sort_keys=True)
-
-        st.session_state.topology_json = topo
-        st.session_state.topology_json_bytes = json.dumps(topo, indent=2, sort_keys=True).encode("utf-8")
-        st.success("Topology JSON generated.")
-
-    if "topology_json" in st.session_state and st.session_state.topology_json:
-        with st.expander("Preview JSON", expanded=False):
-            st.json(st.session_state.topology_json)
-
-        st.download_button(
-            "⬇️ Download topology.json",
-            data=st.session_state.topology_json_bytes,
-            file_name="topology.json",
-            mime="application/json",
-        )
-    else:
-        st.info("Click **Validate & Generate JSON** to create the topology file.")
+if __name__ == "__main__":
+    main()
