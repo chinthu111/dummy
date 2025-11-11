@@ -1,6 +1,9 @@
-# scripts/generate_topology.py
+# scripts/validate_topology_csvs.py
 import pandas as pd
-import json
+
+REQUIRED_NET = ["id", "name", "cidr"]
+REQUIRED_NODE = ["id", "name", "type", "templateName", "osType"]
+REQUIRED_IFACE = ["node_id", "name", "networkId"]
 
 def _ensure_df(df, name):
     if isinstance(df, pd.DataFrame):
@@ -18,76 +21,49 @@ def _norm_inputs(arg, **kwargs):
     ifaces = _ensure_df(kwargs["interfaces"], "interfaces")
     return nets, nodes, ifaces
 
-def generate_topology(arg=None, sort_keys=True, **kwargs):
+def validate_csv_bundle(arg=None, **kwargs):
     nets, nodes, ifaces = _norm_inputs(arg, **kwargs)
+    issues = {"networks": [], "nodes": [], "interfaces": []}
 
-    # normalize NaNs to empty strings
-    nets = nets.fillna("")
-    nodes = nodes.fillna("")
-    ifaces = ifaces.fillna("")
+    # required cols
+    for col in REQUIRED_NET:
+        if col not in nets.columns:
+            issues["networks"].append(f"Missing column: {col}")
+    for col in REQUIRED_NODE:
+        if col not in nodes.columns:
+            issues["nodes"].append(f"Missing column: {col}")
+    for col in REQUIRED_IFACE:
+        if col not in ifaces.columns:
+            issues["interfaces"].append(f"Missing column: {col}")
 
-    # Nodes dict
-    nodes_list = []
-    for _, r in nodes.sort_values(by=["id"]).iterrows():
-        node = {
-            "id": int(r["id"]),
-            "name": r["name"],
-            "type": r.get("type",""),
-            "templateName": r.get("templateName",""),
-            "osType": r.get("osType",""),
-            "tags": [t.strip() for t in str(r.get("tags","")).split(";") if t.strip()],
-            "description": r.get("description",""),
-        }
-        nodes_list.append(node)
-
-    # Networks dict
-    nets_list = []
-    for _, r in nets.sort_values(by=["id"]).iterrows():
-        n = {
-            "id": int(r["id"]),
-            "name": r.get("name",""),
-            "type": r.get("type",""),
-            "maximumBandwidth": r.get("maximumBandwidth",""),
-            "defaults": {
-                "bandwidth": r.get("defaults.bandwidth",""),
-                "latency": r.get("defaults.latency",""),
-                "jitter": r.get("defaults.jitter",""),
-                "loss": r.get("defaults.loss",""),
-                "corruption": r.get("defaults.corruption",""),
-                "mtu": r.get("defaults.mtu",""),
-            },
-            "cidr": r.get("cidr",""),
-            "reserve": {
-                "first": int(r.get("reserve.first",0) or 0),
-                "last": int(r.get("reserve.last",0) or 0),
-            },
-            "is_mgmt": bool(r.get("is_mgmt", False)),
-        }
-        nets_list.append(n)
-
-    # Interfaces
-    ifaces_list = []
-    # ensure numeric where possible
+    # uniqueness
     try:
-        ifaces = ifaces.copy()
-        ifaces["node_id"] = ifaces["node_id"].astype(int)
+        if nets["id"].astype(int).duplicated().any():
+            issues["networks"].append("Duplicate network id")
     except Exception:
         pass
-    for _, r in ifaces.sort_values(by=["node_id","name"]).iterrows():
-        ent = {
-            "node_id": int(r["node_id"]),
-            "node_name": r.get("node_name",""),
-            "name": r.get("name",""),
-            "networkId": int(r["networkId"]) if str(r.get("networkId","")).strip().isdigit() else "",
-            "ipv4Address": r.get("ipv4Address",""),
-            "macAddress": r.get("macAddress",""),
-        }
-        ifaces_list.append(ent)
+    try:
+        if nodes["id"].astype(int).duplicated().any():
+            issues["nodes"].append("Duplicate node id")
+    except Exception:
+        pass
 
-    topo = {
-        "nodes": nodes_list,
-        "networks": nets_list,
-        "interfaces": ifaces_list,
-    }
-    # return dict (Streamlit takes care of JSON dump)
-    return topo
+    # referential integrity
+    try:
+        node_ids = set(nodes["id"].astype(int).tolist())
+        bad_if_node = ifaces[~ifaces["node_id"].astype(int).isin(node_ids)]
+        if not bad_if_node.empty:
+            issues["interfaces"].append("Interfaces reference unknown node_id(s).")
+    except Exception:
+        pass
+    try:
+        net_ids = set(nets["id"].astype(int).tolist())
+        bad_if_net = ifaces[ifaces["networkId"].astype(str).str.strip() != ""]
+        bad_if_net = bad_if_net[~bad_if_net["networkId"].astype(int).isin(net_ids)]
+        if not bad_if_net.empty:
+            issues["interfaces"].append("Interfaces reference unknown networkId(s).")
+    except Exception:
+        pass
+
+    ok = not any(issues[k] for k in issues)
+    return ok, issues
