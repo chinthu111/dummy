@@ -1,14 +1,17 @@
+import ipaddress
 import pandas as pd
 
-def used_network_ids(df: pd.DataFrame) -> set[int]:
+def is_valid_cidr(c: str) -> bool:
     try:
-        return set(df["id"].astype(int).tolist())
+        ipaddress.ip_network(c, strict=False)
+        return True
     except Exception:
-        return set()
+        return False
 
-def next_free_network_id(df: pd.DataFrame, prefer_id: int | None = None) -> int:
-    used = used_network_ids(df)
-    i = int(prefer_id) if prefer_id is not None else (max(used) + 1 if used else 500)
-    while i in used:
-        i += 1
-    return i
+def has_duplicate_ids(df: pd.DataFrame, col: str = "id") -> bool:
+    if df is None or df.empty or col not in df.columns:
+        return False
+    try:
+        return df[col].astype(int).duplicated().any()
+    except Exception:
+        return df[col].duplicated().any()
