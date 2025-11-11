@@ -1,68 +1,54 @@
+
+---
+
+# 🧠 app/models/schema.py
+
+```python
+# app/models/schema.py
 import pandas as pd
-import json
 
-def _row_to_network(r):
-    return {
-        "id": int(r["id"]),
-        "name": r.get("name",""),
-        "type": r.get("type",""),
-        "maximumBandwidth": r.get("maximumBandwidth",""),
-        "defaults": {
-            "bandwidth": r.get("defaults.bandwidth",""),
-            "latency": r.get("defaults.latency",""),
-            "jitter": r.get("defaults.jitter",""),
-            "loss": r.get("defaults.loss",""),
-            "corruption": r.get("defaults.corruption",""),
-            "mtu": r.get("defaults.mtu",""),
-        },
-        "cidr": r.get("cidr",""),
-        "reserve": {
-            "first": int(r.get("reserve.first",0) or 0),
-            "last": int(r.get("reserve.last",0) or 0),
-        },
-        "is_mgmt": bool(r.get("is_mgmt", False)),
-    }
+# CSV headers
+NETWORK_HEADERS = [
+    "id", "name", "type",
+    "maximumBandwidth",
+    "defaults.bandwidth", "defaults.latency", "defaults.jitter",
+    "defaults.loss", "defaults.corruption", "defaults.mtu",
+    "cidr", "reserve.first", "reserve.last",
+    "is_mgmt",
+]
+NODE_HEADERS = [
+    "id", "name", "type", "templateName", "osType", "tags", "description",
+]
+IFACE_HEADERS = [
+    "node_id", "node_name", "name", "networkId", "ipv4Address", "macAddress",
+]
 
-def _row_to_node(r):
-    return {
-        "id": int(r["id"]),
-        "name": r.get("name",""),
-        "type": r.get("type",""),
-        "templateName": r.get("templateName",""),
-        "osType": r.get("osType",""),
-        "tags": [t.strip() for t in str(r.get("tags","")).split(";") if str(t).strip()],
-        "description": r.get("description",""),
-    }
+def empty_networks_df():
+    return pd.DataFrame(columns=NETWORK_HEADERS)
 
-def _row_to_iface(r):
-    netid = r.get("networkId")
-    netid = int(netid) if str(netid).strip().isdigit() else None
-    return {
-        "node_id": int(r["node_id"]),
-        "node_name": r.get("node_name",""),
-        "name": r.get("name",""),
-        "networkId": netid,
-        "ipv4Addr": r.get("ipv4Addr",""),
-        "macAddr": r.get("macAddr",""),
-    }
+def empty_nodes_df():
+    return pd.DataFrame(columns=NODE_HEADERS)
 
-def generate_topology(arg, sort_keys=True, **kwargs) -> dict:
-    """
-    Accepts dict of DataFrames or named args; returns topology dict.
-    """
-    if isinstance(arg, dict):
-        nets = arg["networks"]; nodes = arg["nodes"]; ifs = arg["interfaces"]
-    else:
-        nets = kwargs["networks"]; nodes = kwargs["nodes"]; ifs = kwargs["interfaces"]
+def empty_ifaces_df():
+    return pd.DataFrame(columns=IFACE_HEADERS)
 
-    networks = [_row_to_network(r) for _, r in nets.iterrows()]
-    nodes_l  = [_row_to_node(r) for _, r in nodes.iterrows()]
-    ifaces   = [_row_to_iface(r) for _, r in ifs.iterrows()]
+# Defaults for UI
+DEFAULT_ASSET = {
+    "label": "Asset1",
+    "replicas": 1,
+    "nodes": [],   # list[DEFAULT_NODE-like]
+    "append_asset_index_to_name": True,
+}
 
-    topo = {
-        "version": "1.0",
-        "networks": sorted(networks, key=lambda x: x["id"]) if sort_keys else networks,
-        "nodes": sorted(nodes_l, key=lambda x: x["id"]) if sort_keys else nodes_l,
-        "interfaces": sorted(ifaces, key=lambda x: (x["node_id"], x["name"])) if sort_keys else ifaces,
-    }
-    return topo
+DEFAULT_NODE = {
+    "label": "1",            # suffix for display
+    "nameBase": "node",      # prefix
+    "type": "compute_node",
+    "templateName": "Linux-ubuntu-22.04lts-v24.01.template",
+    "osType": "linux",
+    "tags": "designed",
+    "include_node_name": True,
+    "ifaces": [              # families
+        {"family": "mgmt", "network_id": "", "iface_base": "eth", "count": 1}
+    ],
+}
