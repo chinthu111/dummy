@@ -1,82 +1,68 @@
 import pandas as pd
-import ipaddress
+import json
 
-REQUIRED_NET_COLS = {"id","name","cidr","is_mgmt","reserve.first","reserve.last"}
-REQUIRED_NODE_COLS = {"id","name","type","templateName","osType","tags","description"}
-REQUIRED_IF_COLS = {"node_id","name","networkId","ipv4Addr","macAddr"}
+def _row_to_network(r):
+    return {
+        "id": int(r["id"]),
+        "name": r.get("name",""),
+        "type": r.get("type",""),
+        "maximumBandwidth": r.get("maximumBandwidth",""),
+        "defaults": {
+            "bandwidth": r.get("defaults.bandwidth",""),
+            "latency": r.get("defaults.latency",""),
+            "jitter": r.get("defaults.jitter",""),
+            "loss": r.get("defaults.loss",""),
+            "corruption": r.get("defaults.corruption",""),
+            "mtu": r.get("defaults.mtu",""),
+        },
+        "cidr": r.get("cidr",""),
+        "reserve": {
+            "first": int(r.get("reserve.first",0) or 0),
+            "last": int(r.get("reserve.last",0) or 0),
+        },
+        "is_mgmt": bool(r.get("is_mgmt", False)),
+    }
 
-def _to_int_set(series):
-    try:
-        return set(series.astype(int).tolist())
-    except Exception:
-        return set()
+def _row_to_node(r):
+    return {
+        "id": int(r["id"]),
+        "name": r.get("name",""),
+        "type": r.get("type",""),
+        "templateName": r.get("templateName",""),
+        "osType": r.get("osType",""),
+        "tags": [t.strip() for t in str(r.get("tags","")).split(";") if str(t).strip()],
+        "description": r.get("description",""),
+    }
 
-def _is_valid_cidr(c):
-    try:
-        ipaddress.ip_network(str(c), strict=False)
-        return True
-    except Exception:
-        return False
+def _row_to_iface(r):
+    netid = r.get("networkId")
+    netid = int(netid) if str(netid).strip().isdigit() else None
+    return {
+        "node_id": int(r["node_id"]),
+        "node_name": r.get("node_name",""),
+        "name": r.get("name",""),
+        "networkId": netid,
+        "ipv4Addr": r.get("ipv4Addr",""),
+        "macAddr": r.get("macAddr",""),
+    }
 
-def validate_csv_bundle(arg, **kwargs):
+def generate_topology(arg, sort_keys=True, **kwargs) -> dict:
     """
-    Accepts:
-      - dict with keys: networks, nodes, interfaces (DataFrames)
-      - or named args networks=..., nodes=..., interfaces=...
-    Returns (ok: bool, issues: dict)
+    Accepts dict of DataFrames or named args; returns topology dict.
     """
     if isinstance(arg, dict):
         nets = arg["networks"]; nodes = arg["nodes"]; ifs = arg["interfaces"]
     else:
         nets = kwargs["networks"]; nodes = kwargs["nodes"]; ifs = kwargs["interfaces"]
 
-    issues = {"networks": [], "nodes": [], "interfaces": []}
-    ok = True
+    networks = [_row_to_network(r) for _, r in nets.iterrows()]
+    nodes_l  = [_row_to_node(r) for _, r in nodes.iterrows()]
+    ifaces   = [_row_to_iface(r) for _, r in ifs.iterrows()]
 
-    # Required columns
-    def req(df, need, name):
-        missing = [c for c in need if c not in df.columns]
-        return missing
-
-    miss = req(nets, REQUIRED_NET_COLS, "networks")
-    if miss: ok=False; issues["networks"].append(f"Missing columns: {miss}")
-
-    miss = req(nodes, REQUIRED_NODE_COLS, "nodes")
-    if miss: ok=False; issues["nodes"].append(f"Missing columns: {miss}")
-
-    miss = req(ifs, REQUIRED_IF_COLS, "interfaces")
-    if miss: ok=False; issues["interfaces"].append(f"Missing columns: {miss}")
-
-    # Network IDs unique and CIDR valid
-    if not nets.empty and "id" in nets.columns:
-        ids = nets["id"]
-        if ids.duplicated().any():
-            ok=False; issues["networks"].append("Duplicate network IDs found.")
-        for i, r in nets.iterrows():
-            if not _is_valid_cidr(r.get("cidr","")):
-                ok=False; issues["networks"].append(f"Row {i}: invalid CIDR {r.get('cidr')}")
-            rf = int(r.get("reserve.first",0) or 0)
-            rl = int(r.get("reserve.last",0) or 0)
-            if rf < 0 or rl < 0:
-                ok=False; issues["networks"].append(f"Row {i}: negative reserves not allowed.")
-
-    # Node IDs unique
-    if not nodes.empty and "id" in nodes.columns:
-        if nodes["id"].duplicated().any():
-            ok=False; issues["nodes"].append("Duplicate node IDs found.")
-
-    # Interfaces refer to existing nodes and networks (when non-empty)
-    if not ifs.empty:
-        node_ids = _to_int_set(nodes["id"]) if not nodes.empty else set()
-        net_ids  = _to_int_set(nets["id"])  if not nets.empty else set()
-        for i, r in ifs.iterrows():
-            nid = r.get("networkId")
-            nnode = r.get("node_id")
-            if pd.notna(nnode) and int(nnode) not in node_ids:
-                ok=False; issues["interfaces"].append(f"Row {i}: node_id {nnode} not in nodes table.")
-            if pd.notna(nid) and str(nid).strip()!="" and int(nid) not in net_ids:
-                ok=False; issues["interfaces"].append(f"Row {i}: networkId {nid} not in networks table.")
-
-    # Drop empty sections from issues
-    issues = {k:v for k,v in issues.items() if v}
-    return ok, issues
+    topo = {
+        "version": "1.0",
+        "networks": sorted(networks, key=lambda x: x["id"]) if sort_keys else networks,
+        "nodes": sorted(nodes_l, key=lambda x: x["id"]) if sort_keys else nodes_l,
+        "interfaces": sorted(ifaces, key=lambda x: (x["node_id"], x["name"])) if sort_keys else ifaces,
+    }
+    return topo
