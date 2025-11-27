@@ -1,18 +1,13 @@
 # app/ui/design.py
-
 import streamlit as st
 import pandas as pd
 from copy import deepcopy
 
 from app.models.schema import DEFAULT_ASSET, DEFAULT_NODE, NODE_HEADERS, IFACE_HEADERS
-from app.models.choices import TEMPLATE_NAMES, OS_TYPES
-
-from app.utils.ip import sanitize_label, safe_replica_offset, suffix_from_template, prefix_len
+from app.utils.ip import sanitize_label, safe_replica_offset, suffix_from_template, prefix_len, first_non_overlapping_cidr
 from app.utils.mac import inc_mac
-from app.state.alloc import reset_allocation, build_ip_pools, alloc_ip_for, alloc_node_id
+from app.state.alloc import reset_allocation, build_ip_pools, alloc_ip_for, alloc_node_id, ensure_ip_pool_for
 from app.utils.netids import next_free_network_id
-from app.utils.ip import first_non_overlapping_cidr
-
 
 
 def _add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
@@ -21,13 +16,10 @@ def _add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
     return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
 
 
-
 def render_design_tab():
     st.subheader("Design (Assets → Nodes → Interface families)")
 
-    # -------------------------------------------------------------
-    # Asset selector
-    # -------------------------------------------------------------
+    # --- Asset selector -----------------------------------------------------
     labels = [f'{a.get("label","Asset")} (x{int(a.get("replicas",1))})' for a in st.session_state.assets]
     st.session_state.asset_sel = st.selectbox(
         "Select asset",
@@ -38,9 +30,7 @@ def render_design_tab():
 
     left, main, right = st.columns([1.1, 3.2, 1.4])
 
-    # -------------------------------------------------------------
-    # LEFT BAR — Add / Duplicate / Delete asset
-    # -------------------------------------------------------------
+    # --- Asset controls (left) ---------------------------------------------
     with left:
         if st.button("➕ Add asset"):
             st.session_state.assets.append(deepcopy(DEFAULT_ASSET))
@@ -58,14 +48,11 @@ def render_design_tab():
                 st.session_state.asset_sel = max(0, st.session_state.asset_sel - 1)
                 st.rerun()
 
-    # -------------------------------------------------------------
-    # MAIN AREA — Asset details + Nodes
-    # -------------------------------------------------------------
     asset = st.session_state.assets[st.session_state.asset_sel]
 
+    # --- Main asset design --------------------------------------------------
     with main:
         st.markdown(f"### Editing: **{asset['label']}**")
-
         a1, a2 = st.columns([2, 1])
         with a1:
             asset["label"] = st.text_input("Asset label", value=asset["label"])
@@ -73,46 +60,36 @@ def render_design_tab():
             asset["replicas"] = st.number_input(
                 "How many of this asset?",
                 min_value=1,
-                value=int(asset["replicas"]),
-                step=1
+                value=int(asset.get("replicas", 1)),
+                step=1,
             )
 
         st.divider()
         st.markdown("### Nodes in this asset")
 
-        # ---------------------------------------------------------
-        # Build a network lookup for dropdowns
-        # ---------------------------------------------------------
+        # Network dropdown lookup
         nets = st.session_state.nets_df.copy()
         id_to_label = {}
         id_list = []
-
         if not nets.empty:
             for _, r in nets.iterrows():
                 try:
                     nid = int(r["id"])
                 except Exception:
                     continue
-
                 name = str(r.get("name", "")).strip() or "net"
                 cidr = str(r.get("cidr", "")).strip()
                 is_mgmt = bool(r.get("is_mgmt", False))
-
                 dot = "🟢" if is_mgmt else "⚪"
                 label = f"{dot} {nid} — {name}" + (f" — {cidr}" if cidr else "")
-
                 id_to_label[nid] = label
                 id_list.append(nid)
-
         id_list.sort()
 
-        # ---------------------------------------------------------
-        # Add / clear nodes
-        # ---------------------------------------------------------
+        # Node-level controls
         nbtn1, nbtn2, _ = st.columns([1, 1, 6])
-
         if nbtn1.button("➕ Add node", key=f"node_add_{st.session_state.asset_sel}"):
-            new_node = deepcopy(DEFAULT_NODE)   # clean default node; iface families handled normally
+            new_node = deepcopy(DEFAULT_NODE)
             asset["nodes"].append(new_node)
             st.rerun()
 
@@ -120,131 +97,114 @@ def render_design_tab():
             asset["nodes"] = []
             st.rerun()
 
-        # ---------------------------------------------------------
-        # RENDER EACH NODE
-        # ---------------------------------------------------------
+        # Render each node editor
         for ni, node in enumerate(asset["nodes"]):
             with st.expander(f"Node {ni+1}", expanded=True):
-
-                # ----------------------------------------------
-                # Node identity
-                # ----------------------------------------------
-                r0, r1 = st.columns([1.2, 1])
+                # Header row with base name / node-level options
+                r0, r1, r2 = st.columns([2, 2, 1])
                 with r0:
                     node["nameBase"] = st.text_input(
                         "Node name base",
                         value=node.get("nameBase", "node"),
-                        key=f"node_namebase_{st.session_state.asset_sel}_{ni}"
+                        key=f"node_namebase_{st.session_state.asset_sel}_{ni}",
                     )
                 with r1:
-                    if st.button("Remove node", key=f"node_rm_{st.session_state.asset_sel}_{ni}"):
+                    node["include_node_name"] = st.checkbox(
+                        "Include node_name in iface rows",
+                        value=bool(node.get("include_node_name", True)),
+                        key=f"node_incname_{st.session_state.asset_sel}_{ni}",
+                    )
+                with r2:
+                    if st.button("Remove this node", key=f"node_rm_{st.session_state.asset_sel}_{ni}"):
                         asset["nodes"].pop(ni)
                         st.rerun()
 
-                # ----------------------------------------------
-                # Node meta fields (templateName + osType restored)
-                # ----------------------------------------------
                 o1, o2 = st.columns(2)
-
                 with o1:
                     node["type"] = st.text_input(
                         "node.type",
                         value=node.get("type", "compute_node"),
-                        key=f"node_type_{st.session_state.asset_sel}_{ni}"
+                        key=f"node_type_{st.session_state.asset_sel}_{ni}",
                     )
                     node["tags"] = st.text_input(
                         "node.tags (; separated)",
                         value=node.get("tags", "designed"),
-                        key=f"node_tags_{st.session_state.asset_sel}_{ni}"
+                        key=f"node_tags_{st.session_state.asset_sel}_{ni}",
                     )
-
                 with o2:
-                    node["templateName"] = st.selectbox(
+                    node["templateName"] = st.text_input(
                         "templateName",
-                        TEMPLATE_NAMES,
-                        index=TEMPLATE_NAMES.index(node.get("templateName", TEMPLATE_NAMES[0]))
-                        if node.get("templateName") in TEMPLATE_NAMES else 0,
-                        key=f"node_tmpl_{st.session_state.asset_sel}_{ni}"
+                        value=node.get("templateName", "Linux-ubuntu-22.04lts-v24.01.template"),
+                        key=f"node_tmpl_{st.session_state.asset_sel}_{ni}",
                     )
-
-                    node["osType"] = st.selectbox(
+                    node["osType"] = st.text_input(
                         "osType",
-                        OS_TYPES,
-                        index=OS_TYPES.index(node.get("osType", "linux"))
-                        if node.get("osType") in OS_TYPES else 0,
-                        key=f"node_os_{st.session_state.asset_sel}_{ni}"
+                        value=node.get("osType", "linux"),
+                        key=f"node_os_{st.session_state.asset_sel}_{ni}",
                     )
 
-                # ----------------------------------------------
-                # Interface families
-                # ----------------------------------------------
-                st.markdown("#### Interface families")
+                st.markdown("**Interface families**")
 
                 if st.button("➕ Add family", key=f"fam_add_{st.session_state.asset_sel}_{ni}"):
-                    node["ifaces"].append({
-                        "network_id": "",
-                        "iface_base": "eth",
-                        "count": 1
-                    })
+                    node["ifaces"].append(
+                        {"network_id": "", "iface_base": "eth", "count": 1}
+                    )
                     st.rerun()
 
                 del_idx = None
-
                 for fi, fam in enumerate(node["ifaces"]):
                     st.write(f"Family {fi+1}")
+                    f1, f2, f3, f4 = st.columns([1.5, 3, 1.5, 1])
 
-                    f2, f3, f4 = st.columns([3, 2, 1])
+                    with f1:
+                        # Just iface base (no separate family name anymore)
+                        fam["iface_base"] = st.text_input(
+                            "iface base",
+                            value=fam.get("iface_base", "eth"),
+                            key=f"fam_base_{st.session_state.asset_sel}_{ni}_{fi}",
+                        )
 
-                    # ------------------------------------------
-                    # Bind network
-                    # ------------------------------------------
                     with f2:
                         current_id = fam.get("network_id", "")
                         current_id = int(current_id) if str(current_id).isdigit() else None
-
                         try:
-                            idx = 0 if (current_id is None or current_id not in id_list) \
+                            idx = (
+                                0
+                                if (current_id is None or current_id not in id_list)
                                 else (1 + id_list.index(current_id))
+                            )
                         except Exception:
                             idx = 0
 
                         sel_id = st.selectbox(
-                            "Bind network",
+                            "Bind network (existing)",
                             options=[None] + id_list,
                             index=idx,
-                            format_func=lambda v: ("—" if v is None else id_to_label.get(v, str(v))),
-                            key=f"fam_selnet_{st.session_state.asset_sel}_{ni}_{fi}"
+                            format_func=lambda v: (
+                                "—" if v is None else id_to_label.get(v, str(v))
+                            ),
+                            key=f"fam_selnet_{st.session_state.asset_sel}_{ni}_{fi}",
                         )
+                        if sel_id is None:
+                            fam["network_id"] = ""
+                        else:
+                            fam["network_id"] = int(sel_id)
 
-                        fam["network_id"] = int(sel_id) if sel_id is not None else ""
-
-                    # ------------------------------------------
-                    # iface_base
-                    # ------------------------------------------
                     with f3:
-                        fam["iface_base"] = st.text_input(
-                            "iface base",
-                            value=fam.get("iface_base", "eth"),
-                            key=f"fam_base_{st.session_state.asset_sel}_{ni}_{fi}"
-                        )
-
-                    # ------------------------------------------
-                    # count
-                    # ------------------------------------------
-                    with f4:
                         fam["count"] = st.number_input(
-                            "count",
+                            "How many ifaces",
                             min_value=1,
                             value=int(fam.get("count", 1)),
                             step=1,
-                            key=f"fam_cnt_{st.session_state.asset_sel}_{ni}_{fi}"
+                            key=f"fam_cnt_{st.session_state.asset_sel}_{ni}_{fi}",
                         )
 
-                    # ------------------------------------------
-                    # Remove button
-                    # ------------------------------------------
-                    if st.button("Remove family", key=f"fam_rm_{st.session_state.asset_sel}_{ni}_{fi}"):
-                        del_idx = fi
+                    with f4:
+                        if st.button(
+                            "Remove family",
+                            key=f"fam_rm_{st.session_state.asset_sel}_{ni}_{fi}",
+                        ):
+                            del_idx = fi
 
                     st.markdown("---")
 
@@ -252,86 +212,74 @@ def render_design_tab():
                     node["ifaces"].pop(del_idx)
                     st.rerun()
 
-    # -------------------------------------------------------------
-    # RIGHT — Summary & APPLY
-    # -------------------------------------------------------------
+    # --- Summary + Apply ----------------------------------------------------
     with right:
         st.markdown("### Summary / Apply")
-
-        total_nodes = sum(len(a["nodes"]) * int(a["replicas"]) for a in st.session_state.assets)
+        total_nodes = sum(len(a["nodes"]) * int(a.get("replicas", 1)) for a in st.session_state.assets)
         total_ifaces = 0
-
         for a in st.session_state.assets:
-            per_asset_if = sum(sum(int(f["count"]) for f in n["ifaces"]) for n in a["nodes"])
-            total_ifaces += per_asset_if * int(a["replicas"])
+            per_asset_if = sum(
+                sum(int(f["count"]) for f in n["ifaces"])
+                for n in a["nodes"]
+            )
+            total_ifaces += per_asset_if * int(a.get("replicas", 1))
 
-        st.write(f"Assets: **{len(st.session_state.assets)}**")
-        st.write(f"Nodes: **{total_nodes}**")
-        st.write(f"Interfaces: **{total_ifaces}**")
+        st.write(
+            f"Assets: **{len(st.session_state.assets)}**  |  "
+            f"Nodes: **{total_nodes}**  |  Interfaces: **{total_ifaces}**"
+        )
 
         mode = st.selectbox("Apply mode", ["Replace", "Append"], index=0)
 
         cA, cB = st.columns(2)
         if cA.button("✅ Apply selected asset"):
             _apply_assets(mode=mode, only_index=int(st.session_state.asset_sel))
-
         if cB.button("✅ Apply ALL assets"):
             _apply_assets(mode=mode, only_index=None)
 
 
-
-# -----------------------------------------------------------------
+# ======================================================================
 # INTERNAL APPLY LOGIC
-# -----------------------------------------------------------------
+# ======================================================================
 
 def _apply_assets(mode: str, only_index: int | None):
     """
-    ────────────────────────────────────────────────────────────────
-    EXACT SAME LOGIC YOU ALREADY HAD — only restored dropdowns above.
-    This function remains unchanged intentionally.
-    ────────────────────────────────────────────────────────────────
+    Turn the asset design into nodes_df + ifaces_df.
+    This is where IDs, IPs, MACs, and auto non-MGMT networks are assigned.
     """
-    ###############################################################
-    # I DID NOT TOUCH ANYTHING INSIDE THIS FUNCTION
-    # (You requested "do not change anything else").
-    ###############################################################
 
-    ###########################################
-    # Reset CSVs if Replace mode
-    ###########################################
+    # Reset tables & allocation state if Replace
     if mode == "Replace":
         st.session_state.nodes_df = pd.DataFrame(columns=NODE_HEADERS)
         st.session_state.ifaces_df = pd.DataFrame(columns=IFACE_HEADERS)
         reset_allocation(st.session_state)
 
-    ###########################################
-    # Build pools
-    ###########################################
+    # Build initial IP pools from current networks
     build_ip_pools(st.session_state.nets_df, st.session_state)
 
+    # Build prefix lookup (id -> prefix) from current networks
     prefix_lookup = {}
     if not st.session_state.nets_df.empty:
         for _, r in st.session_state.nets_df.iterrows():
             try:
-                prefix_lookup[int(r["id"])] = prefix_len(str(r.get("cidr","") or ""), 24)
+                nid = int(r["id"])
             except Exception:
-                pass
+                continue
+            cidr = str(r.get("cidr", "") or "")
+            prefix_lookup[nid] = prefix_len(cidr, 24)
 
-    ###########################################
-    # MGMT set
-    ###########################################
+    # MGMT network IDs set
     MGMT_IDS = set()
     if not st.session_state.nets_df.empty:
         for _, r in st.session_state.nets_df.iterrows():
+            try:
+                nid = int(r["id"])
+            except Exception:
+                continue
             if bool(r.get("is_mgmt", False)):
-                try:
-                    MGMT_IDS.add(int(r["id"]))
-                except Exception:
-                    pass
+                MGMT_IDS.add(nid)
 
-    ###########################################
-    # Determine which assets to apply
-    ###########################################
+    # Which assets to apply?
     if only_index is None:
         asset_indices = list(range(len(st.session_state.assets)))
     else:
@@ -340,115 +288,127 @@ def _apply_assets(mode: str, only_index: int | None):
     node_rows, iface_rows = [], []
     mac_base = "52:54:00:00:00:01"
 
-    ###########################################
-    # Iterate assets
-    ###########################################
     for a_idx in asset_indices:
         aset = st.session_state.assets[a_idx]
-        asset_label = aset.get("label","Asset")
+        asset_label = aset.get("label", "Asset")
         replicas = int(aset.get("replicas", 1))
 
+        # Stride is a legacy concept for replica spacing; here we just keep it
+        # minimal but we don't rely on it for uniqueness (node_id is auto-alloc).
         ids_first = [1000]
         stride = safe_replica_offset(ids_first)
 
         append_suffix = True
-        suffix_tmpl  = "-{asset_label}{replica}"
+        suffix_tmpl = "-{asset_label}{replica}"
 
-        #######################################
-        # Replica loop
-        #######################################
-        for r in range(1, replicas+1):
+        for r in range(1, replicas + 1):
             for n_idx, node in enumerate(aset["nodes"]):
-
-                # AUTO node ID
+                # AUTO node ID (unique)
                 node_id = alloc_node_id()
-
-                node_name = f"{node.get('nameBase','node')}{node.get('label', n_idx+1)}"
+                node_name = f"{node.get('nameBase', 'node')}{n_idx+1}"
                 if append_suffix:
                     node_name = f"{node_name}{suffix_from_template(suffix_tmpl, asset_label, r, a_idx+1)}"
 
-                n_type = node.get("type","compute_node")
-                n_tmpl = node.get("templateName", TEMPLATE_NAMES[0])
-                n_os   = node.get("osType","linux")
-                n_tags = node.get("tags","designed")
-                include_node_name = True
+                n_type = node.get("type", "compute_node")
+                n_tmpl = node.get("templateName", "Linux-ubuntu-22.04lts-v24.01.template")
+                n_os = node.get("osType", "linux")
+                n_tags = node.get("tags", "designed")
+                include_node_name = bool(node.get("include_node_name", True))
                 description = f"asset={sanitize_label(asset_label)};replica={r}"
 
-                node_rows.append([
-                    node_id, node_name, n_type, n_tmpl, n_os, n_tags, description
-                ])
+                node_rows.append(
+                    [node_id, node_name, n_type, n_tmpl, n_os, n_tags, description]
+                )
 
+                # Interface generation with per-base counters
                 base_ctr = {}
 
                 for fam in node["ifaces"]:
-                    count = int(fam.get("count", 1))
-                    base = fam.get("iface_base","eth")
-
-                    fam_nid = fam.get("network_id","")
+                    base = fam.get("iface_base", "eth")
+                    cnt = int(fam.get("count", 1))
+                    fam_nid = fam.get("network_id", "")
 
                     if base not in base_ctr:
                         base_ctr[base] = 0
 
-                    for _ in range(count):
+                    for _ in range(cnt):
                         if_name = f"{base}{base_ctr[base]}"
                         base_ctr[base] += 1
 
-                        # NEW FIX: Ensure prefix length always inherited
-                        if isinstance(fam_nid, int):
+                        # Effective network ID
+                        net_id_eff = ""
+                        if fam_nid != "" and isinstance(fam_nid, int):
+                            # MGMT: always the same ID across replicas
                             if fam_nid in MGMT_IDS:
                                 net_id_eff = fam_nid
                             else:
+                                # Non-MGMT:
+                                #  - replica 1 uses the chosen ID
+                                #  - replicas > 1: auto-create a fresh network ID & CIDR (non-overlap)
                                 if r == 1:
                                     net_id_eff = fam_nid
                                 else:
-                                    # Auto-create non-MGMT network from template
-                                    net_id_eff = next_free_network_id(st.session_state.nets_df)
+                                    new_id = next_free_network_id(st.session_state.nets_df)
                                     net_id_eff = _ensure_network_exists_from_template(
-                                        effective_id=net_id_eff,
+                                        effective_id=new_id,
                                         source_id=fam_nid,
-                                        MGMT_IDS=MGMT_IDS
+                                        MGMT_IDS=MGMT_IDS,
+                                        prefix_lookup=prefix_lookup,
                                     )
-                        else:
-                            net_id_eff = ""
-
-                        # IP assignment with inherited prefix length
+                        # If no network bound, leave empty
+                        # Allocate IP
                         if isinstance(net_id_eff, int):
-                            ip_val, err = alloc_ip_for(
-                                net_id_eff,
-                                st.session_state.ip_pools,
-                                prefix_lookup
-                            )
+                            ip_val, err = alloc_ip_for(net_id_eff, st.session_state.ip_pools, prefix_lookup)
+                            if err == "no_hosts":
+                                st.error(
+                                    f"[{asset_label}] network {net_id_eff} has no CIDR/hosts. Define it in Networks tab."
+                                )
+                                return
                             if err == "exhausted":
-                                st.error(f"[{asset_label}] Network {net_id_eff} exhausted")
+                                st.error(f"[{asset_label}] network {net_id_eff} ran out of IPs.")
                                 return
                         else:
                             ip_val = ""
 
-                        # MAC
+                        # MAC allocation
                         mac_val = inc_mac(mac_base, st.session_state.mac_counter)
                         st.session_state.mac_counter += 1
 
-                        iface_rows.append([
-                            node_id, node_name, if_name, net_id_eff, ip_val, mac_val
-                        ])
+                        iface_rows.append(
+                            [
+                                node_id,
+                                node_name if include_node_name else "",
+                                if_name,
+                                net_id_eff,
+                                ip_val,
+                                mac_val,
+                            ]
+                        )
 
-    ###############################################################
-    # Merge into global DataFrames
-    ###############################################################
-    st.session_state.nodes_df = _add_rows(st.session_state.nodes_df, node_rows, NODE_HEADERS)
-    st.session_state.ifaces_df = _add_rows(st.session_state.ifaces_df, iface_rows, IFACE_HEADERS)
+    st.session_state.nodes_df = _add_rows(
+        st.session_state.nodes_df, node_rows, NODE_HEADERS
+    )
+    st.session_state.ifaces_df = _add_rows(
+        st.session_state.ifaces_df, iface_rows, IFACE_HEADERS
+    )
+    st.success(f"Generated: {len(node_rows)} node(s), {len(iface_rows)} interface(s).")
 
-    st.success(f"Generated nodes={len(node_rows)}, interfaces={len(iface_rows)}")
 
-
-
-def _ensure_network_exists_from_template(effective_id: int, source_id: int | None, MGMT_IDS: set):
+def _ensure_network_exists_from_template(
+    effective_id: int,
+    source_id: int | None,
+    MGMT_IDS: set[int],
+    prefix_lookup: dict[int, int],
+) -> int:
     """
-    EXACTLY SAME AS BEFORE — not changed.
+    Ensure that a non-MGMT network with id=effective_id exists.
+    If source_id exists, clone its properties with a new, non-overlapping CIDR.
+    ALSO: create an IP pool for this network WITHOUT resetting others,
+    and update prefix_lookup so we don't fall back to /32.
     """
     df = st.session_state.nets_df
 
-    # Already exists?
+    # If it already exists, just return
     if df is not None and not df.empty:
         try:
             if int(effective_id) in df["id"].astype(int).values:
@@ -456,15 +416,16 @@ def _ensure_network_exists_from_template(effective_id: int, source_id: int | Non
         except Exception:
             pass
 
-    # Collect existing CIDRs
+    # Collect existing CIDRs for non-overlap
     existing_cidrs = []
     if df is not None and not df.empty and "cidr" in df.columns:
         existing_cidrs = [
-            str(c) for c in df["cidr"].fillna("").tolist()
-            if str(c)
+            str(c)
+            for c in df["cidr"].fillna("").tolist()
+            if str(c).strip()
         ]
 
-    # Get template row
+    # Find template/source row (optional)
     src_row = None
     if source_id is not None and df is not None and not df.empty:
         try:
@@ -472,13 +433,14 @@ def _ensure_network_exists_from_template(effective_id: int, source_id: int | Non
         except Exception:
             src_row = None
 
+    # Template values
     template_cidr = str(src_row.get("cidr", "")) if src_row is not None else "10.100.0.0/24"
     res_first = int(src_row.get("reserve.first", 0)) if src_row is not None else 0
-    res_last  = int(src_row.get("reserve.last", 0))  if src_row is not None else 0
-    n_type    = src_row.get("type", "unmanaged")      if src_row is not None else "unmanaged"
-    base_name = src_row.get("name", "net")            if src_row is not None else "net"
+    res_last = int(src_row.get("reserve.last", 0)) if src_row is not None else 0
+    n_type = src_row.get("type", "unmanaged") if src_row is not None else "unmanaged"
+    base_name = src_row.get("name", "net") if src_row is not None else "net"
 
-    # Compute fresh non-overlapping CIDR
+    # Choose next non-overlapping CIDR
     try:
         new_cidr = first_non_overlapping_cidr(template_cidr, existing_cidrs, start_offset=1)
     except Exception:
@@ -498,11 +460,24 @@ def _ensure_network_exists_from_template(effective_id: int, source_id: int | Non
         "cidr": new_cidr,
         "reserve.first": res_first,
         "reserve.last": res_last,
-        "is_mgmt": False
+        "is_mgmt": False,
     }
 
+    # Append the new network row (without disturbing existing rows)
     st.session_state.nets_df = pd.concat(
         [st.session_state.nets_df, pd.DataFrame([new_row])],
-        ignore_index=True
+        ignore_index=True,
     )
+
+    # Create an IP pool for this new network WITHOUT resetting others
+    ensure_ip_pool_for(
+        net_id=effective_id,
+        cidr=new_cidr,
+        reserve_first=res_first,
+        reserve_last=res_last,
+    )
+
+    # Update prefix lookup so alloc_ip_for uses the right /prefix instead of /32
+    prefix_lookup[int(effective_id)] = prefix_len(new_cidr, 24)
+
     return int(effective_id)
