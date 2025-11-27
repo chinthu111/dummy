@@ -1,154 +1,184 @@
-# app/ui/networks.py
+# app/state/alloc.py
+import ipaddress
 import streamlit as st
-import pandas as pd
-
-from app.models.schema import NETWORK_HEADERS
-from app.utils.validate import (
-    is_valid_cidr,
-    cidr_host_capacity,
-    reserved_ok,
-)
-from app.state.alloc import alloc_network_id
-from app.utils.ip import first_non_overlapping_cidr
 
 
-def _add_rows(df: pd.DataFrame, rows: list, headers: list) -> pd.DataFrame:
-    if df.empty:
-        return pd.DataFrame(rows, columns=headers)
-    return pd.concat([df, pd.DataFrame(rows, columns=headers)], ignore_index=True)
+def _ensure_alloc_state():
+    ss = st.session_state
+    ss.setdefault("id_alloc", {"network_ids": set(), "node_ids": set()})
+    ss.setdefault("mac_counter", 0)
+    ss.setdefault("ip_pools", {})  # net_id -> {"hosts": [ipaddress.IPv4Address], "idx": int}
 
 
-def render_networks_tab():
-    st.subheader("Networks (IDs & CIDRs auto-managed)")
+def reset_allocation(ss=None):
+    """
+    Reset runtime allocation state (used when Apply mode = Replace).
+    """
+    ss = ss or st.session_state
+    _ensure_alloc_state()
+    ss["ip_pools"] = {}
+    ss["mac_counter"] = 0
+    ss["id_alloc"]["node_ids"] = set()
+    # NOTE: we do NOT reset network_ids here; they are read from nets_df.
 
-    # --- Input form --------------------------------------------------------
-    c1, c2, c3 = st.columns(3)
 
-    with c1:
-        name = st.text_input("Network name", value="net")
-        ntype = st.text_input("Type", value="unmanaged", help="Free text classification")
-        is_mgmt = st.checkbox(
-            "Is MGMT network?",
-            value=False,
-            help="MGMT networks are shared rails across all assets."
-        )
-        count = st.number_input(
-            "How many networks?",
-            min_value=1,
-            value=1,
-            step=1,
-            help="Create this many networks with unique IDs and CIDRs.",
-        )
+def register_existing_ids_from_tables():
+    """
+    Initialize allocator sets from current nets_df / nodes_df tables.
+    Call this once when the app starts or after loading CSVs.
+    """
+    _ensure_alloc_state()
+    ss = st.session_state
+    nets = ss.get("nets_df")
+    nodes = ss.get("nodes_df")
 
-    with c2:
-        cidr = st.text_input("Base CIDR (e.g., 10.20.0.0/24)", value="10.20.0.0/24")
-        reserve_first = st.number_input("Reserve FIRST hosts", min_value=0, value=1, step=1)
-        reserve_last = st.number_input("Reserve LAST hosts", min_value=0, value=0, step=1)
+    if nets is not None and not nets.empty:
+        try:
+            ss["id_alloc"]["network_ids"] = set(nets["id"].astype(int).tolist())
+        except Exception:
+            ss["id_alloc"]["network_ids"] = set()
 
-    with c3:
-        max_bw = st.text_input("maximumBandwidth", value="")
-        defaults_bandwidth = st.text_input("defaults.bandwidth", value="")
-        defaults_latency = st.text_input("defaults.latency", value="")
+    if nodes is not None and not nodes.empty:
+        try:
+            ss["id_alloc"]["node_ids"] = set(nodes["id"].astype(int).tolist())
+        except Exception:
+            ss["id_alloc"]["node_ids"] = set()
 
-    # Inline validation
-    cidr_ok = is_valid_cidr(cidr)
-    if not cidr_ok:
-        st.error("❌ Invalid CIDR.")
+
+def alloc_network_id(prefer: int | None = None) -> int:
+    """
+    Allocate a unique network ID. If `prefer` is given, try that first then bump.
+    """
+    _ensure_alloc_state()
+    used = st.session_state["id_alloc"]["network_ids"]
+    if prefer is None:
+        nid = max(used) + 1 if used else 500
     else:
-        cap = cidr_host_capacity(cidr)
-        if not reserved_ok(cap, reserve_first, reserve_last):
-            st.error(f"❌ Reserved hosts exceed usable hosts ({cap}).")
+        nid = int(prefer)
 
-    # --- Add networks button ----------------------------------------------
-    if st.button("➕ Add network(s)"):
-        if not cidr_ok:
-            st.error("Fix CIDR before adding networks.")
-        else:
-            # Build list of existing CIDRs so new ones don't overlap
-            existing_cidrs = []
-            if not st.session_state.nets_df.empty:
-                existing_cidrs = [
-                    str(c)
-                    for c in st.session_state.nets_df.get("cidr", pd.Series([], dtype=str)).fillna("").tolist()
-                    if str(c).strip()
-                ]
+    while nid in used:
+        nid += 1
 
-            new_rows = []
-            base_name = name.strip() or "net"
+    used.add(nid)
+    return nid
 
-            for i in range(int(count)):
-                # compute next non-overlapping CIDR
-                new_c = first_non_overlapping_cidr(cidr, existing_cidrs, start_offset=0)
-                existing_cidrs.append(new_c)
 
-                # name pattern: name, name2, name3, ...
-                if i == 0:
-                    this_name = base_name
-                else:
-                    this_name = f"{base_name}{i+1}"
+def alloc_node_id(prefer: int | None = None) -> int:
+    """
+    Allocate a unique node ID. If `prefer` is given, try that first then bump.
+    """
+    _ensure_alloc_state()
+    used = st.session_state["id_alloc"]["node_ids"]
+    if prefer is None:
+        nid = max(used) + 1 if used else 1000
+    else:
+        nid = int(prefer)
 
-                nid = alloc_network_id()  # auto network ID
+    while nid in used:
+        nid += 1
 
-                row = [
-                    nid,
-                    this_name,
-                    ntype,
-                    max_bw,
-                    defaults_bandwidth,
-                    defaults_latency,
-                    "",  # jitter
-                    "",  # loss
-                    "",  # corruption
-                    "",  # mtu
-                    new_c,
-                    int(reserve_first),
-                    int(reserve_last),
-                    bool(is_mgmt),
-                ]
-                new_rows.append(row)
+    used.add(nid)
+    return nid
 
-            st.session_state.nets_df = _add_rows(st.session_state.nets_df, new_rows, NETWORK_HEADERS)
-            if int(count) == 1:
-                st.success(f"Added network id={new_rows[0][0]} cidr={new_rows[0][10]}")
-            else:
-                st.success(f"Added {int(count)} networks starting at id={new_rows[0][0]}")
 
-    st.markdown("---")
+def _make_hosts_for_cidr(cidr: str, reserve_first: int, reserve_last: int):
+    """
+    Build host list for a CIDR with reserved first/last.
+    """
+    try:
+        net = ipaddress.ip_network(cidr, strict=False)
+    except Exception:
+        return []
 
-    # --- Existing networks table + delete ---------------------------------
-    df = st.session_state.nets_df
-    if df.empty:
-        st.info("No networks yet. Use the form above to add some.")
+    hosts = list(net.hosts())
+    rf = int(reserve_first or 0)
+    rl = int(reserve_last or 0)
+
+    if rf + rl >= len(hosts):
+        return []
+
+    if rf > 0:
+        hosts = hosts[rf:]
+    if rl > 0:
+        hosts = hosts[:-rl]
+
+    return hosts
+
+
+def build_ip_pools(nets_df, ss=None):
+    """
+    Build IP pools for all networks from scratch.
+    Used once at the beginning of Apply.
+    """
+    ss = ss or st.session_state
+    _ensure_alloc_state()
+
+    ss["ip_pools"] = {}
+    if nets_df is None or nets_df.empty:
         return
 
-    st.markdown("### Existing networks")
+    for _, r in nets_df.iterrows():
+        cidr = str(r.get("cidr") or "").strip()
+        if not cidr:
+            continue
+        hosts = _make_hosts_for_cidr(
+            cidr,
+            r.get("reserve.first", 0),
+            r.get("reserve.last", 0),
+        )
+        if not hosts:
+            continue
+        try:
+            nid = int(r["id"])
+        except Exception:
+            continue
+        ss["ip_pools"][nid] = {"hosts": hosts, "idx": 0}
 
-    # Simple header row
-    h_cols = st.columns([1, 2, 2, 2, 1])
-    h_cols[0].markdown("**ID**")
-    h_cols[1].markdown("**Name**")
-    h_cols[2].markdown("**CIDR**")
-    h_cols[3].markdown("**MGMT?**")
-    h_cols[4].markdown("**Delete**")
 
-    delete_index = None
+def ensure_ip_pool_for(net_id: int, cidr: str, reserve_first: int = 0, reserve_last: int = 0):
+    """
+    Ensure that ip_pools has an entry for this net_id.
+    IMPORTANT: This does NOT reset other pools or indexes.
+    Used when we auto-create a new non-MGMT network mid-Apply.
+    """
+    _ensure_alloc_state()
+    pools = st.session_state["ip_pools"]
+    net_id = int(net_id)
 
-    for idx, row in df.reset_index(drop=True).iterrows():
-        c_id, c_name, c_cidr, c_mgmt, c_del = st.columns([1, 2, 2, 2, 1])
-        with c_id:
-            st.write(str(row.get("id", "")))
-        with c_name:
-            st.write(str(row.get("name", "")))
-        with c_cidr:
-            st.write(str(row.get("cidr", "")))
-        with c_mgmt:
-            st.write("✅" if bool(row.get("is_mgmt", False)) else "—")
-        with c_del:
-            if st.button("🗑️", key=f"del_net_{idx}", help="Delete this network"):
-                delete_index = idx
+    if net_id in pools:
+        return
 
-    if delete_index is not None:
-        # Drop by position in the *current* df
-        st.session_state.nets_df = df.drop(df.index[delete_index]).reset_index(drop=True)
-        st.success("Network deleted.")
-        st.rerun()
+    cidr = str(cidr or "").strip()
+    if not cidr:
+        return
+
+    hosts = _make_hosts_for_cidr(cidr, reserve_first, reserve_last)
+    if not hosts:
+        return
+
+    pools[net_id] = {"hosts": hosts, "idx": 0}
+
+
+def alloc_ip_for(net_id: int, pools, prefix_lookup: dict[int, int]):
+    """
+    Allocate the next IP for a given network ID.
+    `pools` is st.session_state.ip_pools.
+    `prefix_lookup` maps net_id -> prefix length.
+    Returns (ip_cidr_string, error) where error is None or 'no_hosts' or 'exhausted'.
+    """
+    net_id = int(net_id)
+    pool = pools.get(net_id)
+    if not pool:
+        return ("", "no_hosts")
+
+    idx = pool["idx"]
+    hosts = pool["hosts"]
+
+    if idx >= len(hosts):
+        return ("", "exhausted")
+
+    ip = hosts[idx]
+    pool["idx"] += 1
+
+    plen = prefix_lookup.get(net_id, ip.max_prefixlen)
+    return (f"{ip}/{plen}", None)
