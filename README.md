@@ -1,25 +1,15 @@
-Achievements
+Virtualisation Concept — Infrastructure Level (Defense / Safety-Critical Context)
 
-Built a visual topology builder that eliminates manual creation of complex infrastructure configuration files.
+Infrastructure-level virtualisation provides the foundational mechanisms for controlled resource abstraction, isolation, and execution assurance of software workloads on shared physical hardware. In defense and safety-critical systems, virtualisation is a key enabler for mixed-criticality operation, fault containment, and controlled evolution of system capabilities, while maintaining strict requirements on determinism, security, and system integrity.
 
-Standardized infrastructure definition using CSV-driven design, enabling repeatable and scalable topology creation.
+This document analyses virtualisation from three complementary architectural perspectives:
 
-Automated network, node, IP, and MAC allocation, significantly reducing human errors.
+Hypervisors, which provide hardware-level virtualisation and strong spatial and temporal isolation between workloads;
 
-Enabled reuse and duplication of infrastructure assets, accelerating environment creation.
+Containerisation, which virtualises execution environments at the operating system level to enable lightweight, modular, and portable software deployment for non-real-time and support functions; and
 
-Integrated validation and export to generate production-ready topology JSON for automation pipelines.
+Orchestration, which governs the controlled placement, lifecycle management, and coordination of virtualised workloads across the infrastructure.
 
-Challenges
+Each perspective addresses distinct architectural concerns such as isolation strength, real-time behaviour, fault tolerance, resource governance, and certification impact. While these concepts are often combined in practice, they are evaluated independently in this document to identify architectural drivers, trade-offs, and building blocks relevant to defense and safety-critical environments. This structured analysis supports informed selection and composition of virtualisation approaches aligned with mission requirements, assurance objectives, and long-term system sustainability.
 
-Managing complexity as topology size grows while keeping the UI intuitive.
-
-Ensuring consistency across networks, nodes, and interfaces during duplication and scaling.
-
-Preventing configuration conflicts such as IP exhaustion or overlapping networks.
-
-Balancing flexibility for experts with simplicity for non-experts.
-
-Next Step (Focused & Strategic)
-
-Integrate AI-assisted topology generation to allow users to describe infrastructure needs at a high level and automatically generate optimized nodes, networks, and connections — reducing design time and improving accuracy.
+Ultra-concise alternative (if needed for an executive summary)
