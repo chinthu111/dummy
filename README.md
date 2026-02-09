@@ -1,357 +1,481 @@
-Terms & Definitions
-Workload Virtualisation – Interfaces & Standards
-1. Virtualization & Hardware Interfaces
+1. Short Description
+Workload Virtualisation in Edge Avionics Hardware Perspective
+
+Workload virtualisation in an edge avionics environment refers to the architectural abstraction of compute workloads from underlying physical avionics hardware through layered virtualization mechanisms.
+
+In this architecture:
+
+A Type 1 hypervisor is installed within the firmware-controlled boot stack.
+
+The hypervisor abstracts CPU, memory, storage, and networking resources.
+
+On top of the hypervisor, virtual machine(s) host a Guest Operating System.
+
+Within the guest OS environment, an orchestration layer manages containerized workloads.
+
+Containers provide lightweight workload isolation using kernel mechanisms.
+
+This layered model enables:
+
+Isolation of mission workloads
+
+Deterministic resource allocation
+
+Hardware abstraction
+
+Controlled lifecycle management
+
+Separation between base platform and application domain
+
+In avionics environments, workload virtualisation must support:
+
+Secure boot and trust chains
+
+Fault containment
+
+Mixed criticality separation
+
+Controlled interface contracts
+
+Certification-aligned architectural boundaries
+
+2. Terms and Definitions
 Type 1 Hypervisor
 
-A bare-metal virtualization layer installed directly on hardware that abstracts CPU, memory, storage, and networking resources and provides isolated virtual machines.
-
-Hardware Virtualization Extensions (VT-x / AMD-V)
-
-Processor-level features enabling efficient virtualization by allowing the hypervisor to control privileged execution modes and isolate guest operating systems.
-
-VirtIO
-
-A standardized paravirtualized device interface used between a hypervisor and guest operating systems.
-
-Purpose:
-
-Provide efficient virtual network and storage devices.
-
-Avoid hardware emulation overhead.
-
-Typical Devices:
-
-VirtIO-net (virtual NIC)
-
-VirtIO-blk (virtual block device)
-
-Nature: Semi-standard virtualization interface.
+A bare-metal virtualization layer installed directly on hardware that manages and isolates virtual machines.
 
 Virtual Machine (VM)
 
-An isolated software-defined compute environment created and managed by a hypervisor that hosts a guest operating system.
+A logically isolated compute environment that emulates hardware resources and runs a guest operating system.
 
-2. Operating System & Kernel Interfaces
-POSIX (Portable Operating System Interface)
+Guest Operating System (Guest OS)
 
-A standardized API (IEEE 1003.1) defining system calls and interfaces between user-space applications and the operating system.
+An operating system running inside a virtual machine that provides system services such as networking and storage to higher-level components.
 
-Used For:
+VirtIO
 
-File operations
+A standardized paravirtualized device interface used between hypervisor and guest OS for efficient virtual network and block device access.
 
-Process management
+POSIX
 
-Inter-process communication
+A standardized operating system interface (IEEE 1003.1) defining system calls between user-space applications and the OS kernel.
 
-Filesystem access
-
-Architectural Role:
-Provides the execution contract between:
-
-Node agent
-
-Container runtime
-
-Storage services
-
-Network utilities
-
-Linux Namespaces
-
-Kernel-level isolation mechanism that provides process-level separation of:
-
-PID space
-
-Network interfaces
-
-Mount points
-
-IPC
-
-UTS (hostname)
-
-Architectural Role:
-Foundation of container isolation.
-
-cgroups (Control Groups)
-
-Kernel feature used to limit, account, and isolate resource usage (CPU, memory, I/O) of process groups.
-
-Architectural Role:
-Ensures deterministic resource allocation per container.
-
-Netlink
-
-A Linux kernel interface used for communication between user-space and kernel networking subsystems.
-
-Used For:
-
-Creating virtual interfaces
-
-Configuring routing tables
-
-Managing bridges and VLANs
-
-Architectural Role:
-Used by network plugins to configure virtual networking.
-
-3. Container & Orchestration Standards
 OCI (Open Container Initiative)
 
-An industry standard defining specifications for container formats and runtimes.
+Industry standard defining:
 
-OCI includes:
+Container image format
+
+Container runtime behavior
+
+Container distribution protocol
+
+Includes:
 
 OCI Image Specification
-Defines how container images are structured (layers, manifest, configuration).
 
 OCI Runtime Specification
-Defines how a container runtime must create and execute containers.
 
 OCI Distribution Specification
-Defines how container images are distributed via registries over HTTP.
-
-Architectural Role:
-Ensures portability and vendor neutrality of containerized workloads.
-
-Container Runtime
-
-A software component responsible for:
-
-Pulling container images
-
-Creating container root filesystems
-
-Setting up namespaces and cgroups
-
-Launching container processes
-
-It must comply with the OCI Runtime Specification.
 
 CRI (Container Runtime Interface)
 
-A standardized interface between an orchestrator data plane and a container runtime.
-
-Protocol:
-
-Typically gRPC-based
-
-Purpose:
-
-Abstract runtime implementation
-
-Enable pluggable container runtimes
-
-Architectural Role:
-Southbound interface of orchestrator.
+A standardized interface between an orchestrator and a container runtime. Typically implemented via gRPC.
 
 CNI (Container Network Interface)
 
-A specification defining how network plugins configure networking for containers.
-
-Defines:
-
-ADD
-
-DEL
-
-CHECK operations
-
-Used For:
-
-IP allocation
-
-veth creation
-
-Bridge configuration
-
-Overlay networking
-
-Architectural Role:
-Decouples orchestrator from networking implementation.
+A specification defining how container networking is configured and attached to virtual network infrastructure.
 
 CSI (Container Storage Interface)
 
-A specification that standardizes how container orchestrators provision and manage storage.
+A specification defining how storage volumes are provisioned and attached to containers.
 
-Defines:
+Namespaces
 
-Volume creation
+Kernel isolation mechanism separating process IDs, networking, filesystem mounts, and IPC.
 
-Volume attachment
+cgroups
 
-Mount operations
+Kernel mechanism for resource limitation and accounting (CPU, memory, I/O).
 
-Architectural Role:
-Abstracts storage backends from workload management.
+L2 Traffic
 
-4. Networking Concepts
-Layer 2 (L2) Traffic
+Layer 2 (data-link layer) communication using MAC addressing and frame switching.
 
-Data-link layer communication responsible for frame forwarding within a local broadcast domain.
+L3 Traffic
 
-Examples:
+Layer 3 (network layer) communication using IP routing between networks.
 
-MAC addressing
-
-VLAN segmentation
-
-Architectural Role:
-Used inside virtual switches and bridging.
-
-Layer 3 (L3) Traffic
-
-Network-layer communication responsible for routing packets between different networks.
-
-Examples:
-
-IP addressing
-
-Routing tables
-
-Architectural Role:
-Used for workload communication beyond local segments.
-
-Virtual Switch (vSwitch)
-
-Software-based switching component that forwards traffic between:
-
-Virtual machines
-
-Containers
-
-Physical NICs
-
-Operates at:
-
-L2 (bridging)
-
-May support L3 routing features
-
-Overlay Network
-
-A logical network built on top of another network infrastructure.
-
-Purpose:
-
-Isolate workload traffic
-
-Enable multi-tenant environments
-
-Decouple physical topology from logical topology
-
-Often implemented via CNI plugins.
-
-5. Registry & Distribution Interfaces
 Container Registry
 
-A repository storing container images accessible via the OCI Distribution specification.
+A repository storing versioned container images accessible over HTTPS using OCI Distribution standards.
 
-Communication:
+3. Key Architectural Drivers
 
-HTTPS
+The architecture is driven by the following principles:
 
-RESTful API
+3.1 Isolation and Fault Containment
 
-Functions:
+Strong separation between workloads
 
-Image storage
+Prevent cascading failures
 
-Versioning
+Enable mixed criticality partitioning
 
-Digest verification
+3.2 Deterministic Resource Control
 
-Authentication
+CPU pinning or reservation
 
-Image Manifest
+Memory allocation guarantees
 
-A metadata document describing:
+Controlled I/O bandwidth
 
-Image layers
+Predictable scheduling
 
-Configuration
+3.3 Hardware Abstraction
 
-Digest values
+Decouple applications from hardware
 
-Defined by OCI Image Specification.
+Enable platform portability
 
-Image Layer
+Simplify hardware lifecycle transitions
 
-An immutable filesystem layer forming part of a container image.
+3.4 Lifecycle Management
 
-Layers are:
+Independent update domains
 
-Content-addressable
+Controlled upgrade procedures
 
-SHA-256 hashed
+Versioned workload deployment
 
-6. Control Plane & Data Plane Concepts
-Orchestrator Control Plane
+3.5 Interoperability and Standards Compliance
 
-Logical component responsible for:
+Use of OCI, CRI, CNI, CSI
 
-Accepting workload definitions
+Use of VirtIO for virtualization efficiency
 
-Scheduling decisions
+Use of POSIX for OS interface consistency
 
-Desired-state reconciliation
+3.6 Security and Trust Boundaries
 
-Policy enforcement
-
-Typically communicates via:
-
-REST APIs
-
-gRPC
-
-Orchestrator Data Plane
-
-Node-level execution component responsible for:
-
-Executing control plane decisions
-
-Invoking CRI for container lifecycle
-
-Calling CNI for networking
-
-Calling CSI for storage
-
-Does not perform global scheduling logic.
-
-Northbound Interface
-
-Interface through which higher-level systems or operators interact with the orchestrator (e.g., REST API).
-
-Southbound Interface
-
-Interface through which the orchestrator controls lower-level runtime components (e.g., CRI, CNI, CSI).
-
-7. Security & Trust Interfaces
 Secure Boot
 
-Mechanism ensuring only cryptographically signed software components are executed during system boot.
+Trusted hypervisor loading
+
+Signed container images
+
+Controlled northbound and southbound APIs
+
+4. Requirements
+
+(Customer-specific requirements intentionally omitted.)
+
+5. Context Description
+5.1 Layered Architectural Context
+Edge Avionics Hardware
+        ↓
+Type 1 Hypervisor
+        ↓
+Guest OS (VM)
+        ↓
+Orchestrator
+        ↓
+Container Runtime
+        ↓
+Containers (Workloads)
+
+5.2 Hypervisor and Guest OS Interaction
+
+The hypervisor provides:
+
+Virtual CPU via hardware virtualization extensions
+
+Virtual memory mapping
+
+Virtual block and network devices (e.g., VirtIO)
+
+Interface Standards:
+
+VT-x / AMD-V (hardware virtualization)
+
+VirtIO (virtual device interface)
+
+The Guest OS interacts with:
+
+Virtual network device (VirtIO-net)
+
+Virtual block device (VirtIO-blk)
+
+Hypervisor-provided virtual hardware
+
+5.3 Orchestrator Interaction with Guest OS
+
+The orchestrator:
+
+Exposes a northbound REST/gRPC API
+
+Maintains desired workload state
+
+Communicates with a node-level agent
+
+Interfaces:
+
+REST/gRPC (control plane API)
+
+POSIX (via node agent to OS)
+
+CRI (to container runtime)
+
+CNI (to network plugin)
+
+CSI (to storage plugin)
+
+The orchestrator does not directly interact with hardware or hypervisor.
+
+5.4 Virtual Network Creation
+
+The orchestrator:
+
+Invokes CNI plugin
+
+CNI configures:
+
+Network namespace
+
+Virtual interfaces
+
+Routing rules
+
+CNI uses:
+
+Netlink API (kernel networking interface)
+
+Traffic flow:
+
+Container → veth → virtual bridge → virtual NIC → hypervisor → physical NIC → L2/L3 network
+
+5.5 Storage Interaction
+
+Storage path:
+
+Container runtime writes data
+
+POSIX system calls invoked
+
+Guest OS filesystem handles writes
+
+Block layer sends I/O
+
+VirtIO-blk driver passes to hypervisor
+
+Hypervisor writes to physical storage
+
+Interfaces involved:
+
+POSIX
+
+Kernel block subsystem
+
+VirtIO
+
+Physical disk driver
+
+5.6 Orchestrator ↔ Container Runtime Interaction
+
+Interface:
+
+CRI (Container Runtime Interface)
+
+Typically gRPC-based
 
 Used for:
 
-Firmware validation
+CreateContainer
 
-Hypervisor integrity
+StartContainer
 
-TPM (Trusted Platform Module)
+StopContainer
 
-Hardware-based security module used for:
+RemoveContainer
 
-Secure key storage
+This is a standardized abstraction.
 
-Platform attestation
+5.7 Container Runtime ↔ Registry Interaction
 
-8. Architectural Classification Summary
-Category	Examples
-Hardware Interfaces	VT-x, VirtIO
-Kernel Interfaces	POSIX, Netlink, Namespaces, cgroups
-Container Standards	OCI Image, OCI Runtime
-Orchestration Interfaces	CRI, CNI, CSI
-Network Layers	L2, L3
-Distribution Protocols	OCI Distribution (HTTPS/REST)
-Security Mechanisms	Secure Boot, TPM
+Interface:
+
+OCI Distribution Specification
+
+HTTPS / REST API
+
+Process:
+
+Resolve image reference
+
+Pull manifest
+
+Download layers
+
+Verify SHA digest
+
+Store locally
+
+The registry does not interact with hypervisor.
+
+5.8 Container Creation Process
+
+Container runtime:
+
+Creates namespaces
+
+Applies cgroups
+
+Mounts layered filesystem
+
+Starts container process
+
+Standards involved:
+
+OCI Runtime Specification
+
+Linux namespaces
+
+cgroups
+
+Containers are processes, not VMs.
+
+5.9 Upgrade Strategy
+Base Layer Update
+
+Firmware update
+
+Hypervisor update
+
+Guest OS update
+
+May require reboot
+
+Container Update
+
+Pull new image
+
+Replace container
+
+Rolling update possible
+
+No hypervisor change required
+
+Separation of update domains increases system maintainability.
+
+6. Identification of Architectural Building Blocks
+6.1 Hardware Layer
+
+CPU with virtualization support
+
+Memory
+
+Physical storage
+
+Network interface
+
+Secure boot firmware
+
+6.2 Hypervisor Layer
+
+Virtual CPU scheduler
+
+Memory manager
+
+Virtual device manager
+
+Hypervisor management API
+
+Virtual switch
+
+6.3 Guest OS Layer
+
+Kernel
+
+VFS and filesystem
+
+Block I/O subsystem
+
+Network stack
+
+POSIX interface
+
+6.4 Orchestration Layer
+
+Control plane API server
+
+Scheduler
+
+Policy engine
+
+Node agent
+
+Data plane executor
+
+6.5 Container Runtime Layer
+
+Image manager
+
+Namespace manager
+
+cgroup manager
+
+Runtime executor
+
+6.6 Networking Components
+
+CNI plugin
+
+Virtual bridge
+
+Routing component
+
+IP allocation service
+
+6.7 Storage Components
+
+CSI plugin
+
+Filesystem
+
+Block driver
+
+Persistent storage backend
+
+6.8 External Systems
+
+Container registry
+
+External L2/L3 network
+
+Management systems
+
+Architectural Summary
+
+This workload virtualisation architecture:
+
+Establishes clear separation between hardware, hypervisor, OS, orchestration, and workload layers.
+
+Relies on standardized interfaces (VirtIO, POSIX, OCI, CRI, CNI, CSI).
+
+Enables controlled lifecycle management.
+
+Supports fault containment and deterministic behavior.
+
+Maintains clean interface contracts for certification and system assurance.
+
+If you would like, I can now generate:
+
+A certification-oriented version (ARP4754A / DO-178C perspective)
+
+A trust boundary and security architecture section
+
+A failure propagation and isolation analysis
+
+A formal Interface Control Document (ICD)
+
+A version formatted for customer-facing concept documentation
