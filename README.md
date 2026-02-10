@@ -1,56 +1,14 @@
-VirtIO is a paravirtualized driver framework that allows a VM to communicate efficiently with virtual devices provided by the hypervisor.
-
-🔹 How it works in Type 1 hypervisor:
-
-Hypervisor provides virtual devices (network, disk, etc.).
-
-Install VirtIO drivers inside the guest OS.
-
-Guest OS talks to hypervisor using optimized drivers instead of emulated hardware.
-
-🔹 Why use it:
-
-Much faster than emulated devices (like e1000 NIC).
-
-No special physical hardware required.
-
-Good balance between performance and flexibility.
-
-🔹 Example:
-
-In KVM, you attach a virtio-net or virtio-blk device to the VM and install VirtIO drivers inside Windows/Linux guest.
-
-2️⃣ SR-IOV Technology (Single Root I/O Virtualization)
-🔹 What it is:
-
-SR-IOV allows a physical PCIe device (like a NIC) to create multiple virtual functions (VFs) that can be directly assigned to VMs.
-
-🔹 How it works in Type 1 hypervisor:
-
-Enable SR-IOV in BIOS.
-
-Enable SR-IOV on compatible NIC.
-
-Hypervisor assigns a Virtual Function (VF) directly to a VM.
-
-VM accesses hardware almost directly (bypasses most hypervisor layers).
-
-🔹 Why use it:
-
-Near bare-metal performance.
-
-Very low latency.
-
-Ideal for high-performance networking.
-
-🔹 Requirement:
-
-SR-IOV capable hardware (NIC + motherboard + CPU support).
-
-🔎 Quick Comparison
-Feature	VirtIO	SR-IOV
-Hardware required	❌ No special hardware	✅ SR-IOV capable NIC
-Performance	High	Very High (near native)
-Hypervisor involvement	Yes	Minimal
-Flexibility	High	Limited (hardware bound)
-🎯 Simple Understanding
+Term	Definition	Communicates With	Purpose in Architecture
+Hardware Platform	Physical server containing CPU, memory, PCIe devices, NIC, and IOMMU.	Hypervisor	Provides compute and I/O resources to virtualized system.
+SR-IOV Capable NIC	A PCIe network interface card that supports Single Root I/O Virtualization and can expose multiple Virtual Functions (VFs).	PF Driver, IOMMU, VFs	Enables hardware-level virtualization of network interface.
+PF (Physical Function)	The primary PCIe function of the NIC responsible for device configuration and VF management.	PF Driver (Parent Partition), IOMMU	Controls and configures SR-IOV capabilities.
+VF (Virtual Function)	Lightweight PCIe function derived from PF that can be assigned directly to a VM for direct hardware access.	Guest OS VF Driver, IOMMU	Provides near bare-metal I/O performance to VM.
+IOMMU (Input–Output Memory Management Unit)	Hardware component that enforces DMA isolation between devices and memory regions.	Hypervisor, PF, VFs	Ensures secure and isolated direct memory access for SR-IOV devices.
+Hyper-V Hypervisor	Type 1 hypervisor layer that runs directly on hardware and manages virtual machines.	Parent Partition, VMs, IOMMU	Controls VM lifecycle, resource allocation, and device assignment.
+Parent Partition (Management OS)	Special privileged VM (root partition) created by Hyper-V that hosts management services and device drivers.	Hypervisor, PF Driver, VF Manager	Acts as control domain for device management and VM orchestration.
+PF Driver	Network driver loaded in the Parent Partition that manages the physical NIC and enables SR-IOV features.	PF, VF Manager	Configures NIC, enables creation of VFs.
+VF Manager	Hypervisor-level logic responsible for creating, allocating, and assigning Virtual Functions to VMs.	Hypervisor, Parent Partition, VMs	Assigns specific VFs to selected virtual machines.
+VM (Virtual Machine)	Isolated guest environment running on the hypervisor.	Hypervisor, VF (if assigned)	Hosts workload requiring network access.
+Guest OS	Operating system running inside a VM.	VF Driver, Hypervisor (virtual CPU/memory)	Executes applications and uses assigned virtual devices.
+VF Driver	Driver inside the Guest OS that controls the assigned Virtual Function.	VF (hardware), IOMMU	Enables direct NIC access from VM.
+External Network (L2/L3)	Physical network infrastructure external to the host.	NIC (PF/VF)	Provides communication outside host boundary.
