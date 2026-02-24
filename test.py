@@ -1,146 +1,66 @@
-import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+import api.server as server
 
 
-def _ensure_df(df, name):
-    if isinstance(df, pd.DataFrame):
-        return df
-    raise TypeError(f"{name} must be a pandas DataFrame")
+@pytest.fixture(autouse=True)
+def reset_services():
+    server.net_service.networks.clear()
+    server.net_service.id_alloc.reset()
+    server.node_service.nodes.clear()
+    server.node_service.id_alloc.reset()
+    yield
 
 
-def _norm_inputs(arg, **kwargs):
-    """
-    Accepts either:
-      - dict {'networks': df, 'nodes': df, 'interfaces': df}
-      - or networks=..., nodes=..., interfaces=...
-    """
-    if isinstance(arg, dict):
-        nets = _ensure_df(arg["networks"], "networks")
-        nodes = _ensure_df(arg["nodes"], "nodes")
-        ifaces = _ensure_df(arg["interfaces"], "interfaces")
-        return nets, nodes, ifaces
-    nets = _ensure_df(kwargs["networks"], "networks")
-    nodes = _ensure_df(kwargs["nodes"], "nodes")
-    ifaces = _ensure_df(kwargs["interfaces"], "interfaces")
-    return nets, nodes, ifaces
+def test_health():
+    client = TestClient(server.app)
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
-def generate_topology(arg=None, schema_url=None, sort_keys=True, **kwargs):
-    """
-    Build topology JSON-like dict with structure:
+def test_create_and_list_networks():
+    client = TestClient(server.app)
+    create = client.post("/networks", json={"name": "mgmt", "cidr": "10.0.0.0/24", "type": "lan"})
+    listed = client.get("/networks")
 
-    {
-      "$schema": "...",       # optional
-      "nodes": [
-        {
-          "id": ...,
-          "name": "...",
-          "type": "...",
-          "templateName": "...",
-          "osType": "...",
-          "tags": [...],
-          "description": "...",
-          "interfaces": [
-            {
-              "name": "eth0",
-              "networkId": 500,
-              "ipv4Address": "10.0.0.2/24",
-              "macAddress": "52:54:00:...",
-            },
-            ...
-          ]
-        },
-        ...
-      ],
-      "networks": [
-        { "id": 500, "name": "...", ... },
-        ...
-      ]
-    }
+    assert create.status_code == 200
+    assert create.json()["id"] == 500
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["name"] == "mgmt"
 
-    - No top-level "interfaces" array.
-    - Interfaces are grouped under their respective node.
-    """
-    nets, nodes, ifaces = _norm_inputs(arg, **kwargs)
 
-    nets = nets.fillna("")
-    nodes = nodes.fillna("")
-    ifaces = ifaces.fillna("")
+def test_create_network_invalid_returns_400():
+    client = TestClient(server.app)
+    response = client.post("/networks", json={"name": "bad", "cidr": "bad-cidr"})
 
-    iface_map = {}
-    if not ifaces.empty:
-        try:
-            ifaces = ifaces.copy()
-            ifaces["node_id"] = ifaces["node_id"].astype(int)
-        except Exception:
-            pass
+    assert response.status_code == 400
+    assert "Invalid CIDR" in response.json()["detail"]
 
-        ifaces_sorted = ifaces.sort_values(by=["node_id", "name", "networkId"])
 
-        for _, r in ifaces_sorted.iterrows():
-            try:
-                nid = int(r["node_id"])
-            except Exception:
-                continue
-            iface_entry = {
-                "name": r.get("name", ""),
-                "networkId": (
-                    int(r["networkId"])
-                    if str(r.get("networkId", "")).strip().isdigit()
-                    else ""
-                ),
-                "ipv4Address": r.get("ipv4Address", ""),
-                "macAddress": r.get("macAddress", ""),
-            }
-            iface_map.setdefault(nid, []).append(iface_entry)
+def test_create_and_list_nodes():
+    client = TestClient(server.app)
+    create = client.post("/nodes", json={"hostname": "node-1"})
+    listed = client.get("/nodes")
 
-    nodes_list = []
-    nodes_sorted = nodes.sort_values(by=["id"])
-    for _, r in nodes_sorted.iterrows():
-        nid = int(r["id"])
-        node = {
-            "id": nid,
-            "name": r["name"],
-            "type": r.get("type", ""),
-            "templateName": r.get("templateName", ""),
-            "osType": r.get("osType", ""),
-            "tags": [t.strip() for t in str(r.get("tags", "")).split(";") if t.strip()],
-            "description": r.get("description", ""),
-        }
-        if nid in iface_map:
-            node["interfaces"] = iface_map[nid]
-        nodes_list.append(node)
+    assert create.status_code == 200
+    assert create.json()["id"] == 1000
+    assert create.json()["hostname"] == "node-1"
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
 
-    nets_list = []
-    nets_sorted = nets.sort_values(by=["id"])
-    for _, r in nets_sorted.iterrows():
-        n = {
-            "id": int(r["id"]),
-            "name": r.get("name", ""),
-            "type": r.get("type", ""),
-            "maximumBandwidth": r.get("maximumBandwidth", ""),
-            "defaults": {
-                "bandwidth": r.get("defaults.bandwidth", ""),
-                "latency": r.get("defaults.latency", ""),
-                "jitter": r.get("defaults.jitter", ""),
-                "loss": r.get("defaults.loss", ""),
-                "corruption": r.get("defaults.corruption", ""),
-                "mtu": r.get("defaults.mtu", ""),
-            },
-            "cidr": r.get("cidr", ""),
-            "reserve": {
-                "first": int(r.get("reserve.first", 0) or 0),
-                "last": int(r.get("reserve.last", 0) or 0),
-            },
-            "is_mgmt": bool(r.get("is_mgmt", False)),
-        }
-        nets_list.append(n)
 
-    topo = {
-        "nodes": nodes_list,
-        "networks": nets_list,
-    }
+def test_topology_contains_created_objects():
+    client = TestClient(server.app)
+    client.post("/networks", json={"name": "mgmt", "cidr": "10.0.0.0/24"})
+    client.post("/nodes", json={"hostname": "node-1"})
 
-    if schema_url:
-        topo["$schema"] = schema_url
+    response = client.get("/topology")
+    data = response.json()
 
-    return topo
+    assert response.status_code == 200
+    assert len(data["networks"]) == 1
+    assert len(data["nodes"]) == 1
