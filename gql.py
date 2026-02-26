@@ -1,35 +1,25 @@
-from pycore import IsdOperationParams
+import pytest
 
-class WriteUpdateAssetPosition:
-    def __init__(self, asset_name, latitude, longitude, altitude):
-        self.asset_name = asset_name
-        self.latitude = latitude
-        self.longitude = longitude
-        self.altitude = altitude
+from core.services.network_service import NetworkService
 
-    def to_gql(self):
-        mutation = """
-        mutation UpdateAssetPosition(
-            $asset_name: String!, 
-            $latitude: Float!, 
-            $longitude: Float!, 
-            $altitude: Float!
-        ) {
-            updateAssetPosition(
-                assetName: $asset_name, 
-                latitude: $latitude, 
-                longitude: $longitude, 
-                altitude: $altitude
-            ) {
-                success
-                message
-            }
-        }
-        """
-        params = IsdOperationParams()
-        params.add_str("asset_name", self.asset_name)
-        params.add_float("latitude", self.latitude)
-        params.add_float("longitude", self.longitude)
-        params.add_float("altitude", self.altitude)
-        
-        return mutation, params
+
+def test_create_network_valid_cidr():
+    svc = NetworkService()
+    svc.id_alloc.reset()
+    svc.networks.clear()
+
+    net = svc.create_network(name="mgmt", cidr="10.0.0.1/24", type="lan")
+
+    assert net.id == 500
+    assert net.name == "mgmt"
+    assert net.cidr == "10.0.0.0/24"
+    assert svc.list_networks()[0].id == 500
+
+
+def test_create_network_invalid_cidr_raises():
+    svc = NetworkService()
+    svc.id_alloc.reset()
+    svc.networks.clear()
+
+    with pytest.raises(ValueError, match="Invalid CIDR"):
+        svc.create_network(name="bad", cidr="not-a-cidr")
