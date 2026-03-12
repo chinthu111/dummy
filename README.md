@@ -1,35 +1,103 @@
-# Tests
+1. Platform Ownership & Responsibilities
 
-## Run locally
+Is Airbus responsible for installing and operating the OCPv/OpenShift platform on MD2?
 
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m pytest -q
-```
+At which stage will the MD2 OCPv environment be available for migration tool development and testing?
 
-## Suggested Squash TM mapping
+Will Airbus provide access to a pre-configured MD2 lab or staging environment?
 
-- `TC-API-001` -> `tests/api/test_server.py::test_health`
-- `TC-API-002` -> `tests/api/test_server.py::test_create_and_list_networks`
-- `TC-API-003` -> `tests/api/test_server.py::test_create_network_invalid_returns_400`
-- `TC-API-004` -> `tests/api/test_server.py::test_create_and_list_nodes`
-- `TC-API-005` -> `tests/api/test_server.py::test_topology_contains_created_objects`
-- `TC-SCR-001` -> `tests/unit/test_validate_topology_csvs.py::test_validate_csv_bundle_success`
-- `TC-SCR-002` -> `tests/unit/test_validate_topology_csvs.py::test_validate_csv_bundle_missing_required_column`
-- `TC-SCR-003` -> `tests/unit/test_validate_topology_csvs.py::test_validate_csv_bundle_duplicate_ids_and_bad_refs`
-- `TC-SCR-004` -> `tests/unit/test_generate_topology.py::test_generate_topology_groups_interfaces_and_sorts`
-- `TC-SCR-005` -> `tests/unit/test_generate_topology.py::test_generate_topology_ignores_unparseable_node_id_and_blank_network`
-- `TC-SVC-001` -> `tests/unit/test_network_service.py::test_create_network_valid_cidr`
-- `TC-SVC-002` -> `tests/unit/test_network_service.py::test_create_network_invalid_cidr_raises`
-- `TC-SVC-003` -> `tests/unit/test_node_service.py::test_create_node_defaults`
-- `TC-SVC-004` -> `tests/unit/test_node_service.py::test_add_interface_missing_node_raises`
+Who is responsible for lifecycle management and upgrades of the OCPv platform?
 
-## CI artifact for Squash TM import
+2. Architecture & Platform Details
 
-Use JUnit output in your pipeline:
+Can Airbus provide the target architecture documentation for MD2 (network, storage, compute)?
 
-```powershell
-python -m pytest -q --junitxml=reports/pytest-junit.xml
-```
+What OpenShift/OCPv version will be used in MD2?
+
+What container runtime and orchestration policies will be used?
+
+Will the VNFs run as containers on OpenShift or as VMs managed by oVirt on the platform?
+
+3. Network & Switching Scope
+
+Is the service provider responsible for implementing the Arista MLAG configuration, or only for documenting and validating the migration procedures?
+
+Who is responsible for performing the physical switch replacement and cabling tasks during migration?
+
+Are standard configuration templates for Arista switches available from Airbus?
+
+Will Airbus provide network topology diagrams for MD1 and MD2 environments?
+
+4. Migration Scope
+
+What is the estimated number of clusters, servers, and VNFs to be migrated?
+
+How many migration waves are expected between 2027–2029?
+
+What downtime constraints exist during VNF migration?
+
+Will Airbus define the migration schedule for each environment or site?
+
+5. Tooling & Automation
+
+Does Airbus have preferred programming languages or frameworks for migration tooling?
+
+Are there existing internal automation frameworks that must be reused?
+
+Should the migration tools integrate with Airbus CI/CD pipelines?
+
+Will Airbus provide access to internal APIs or automation interfaces for infrastructure management?
+
+6. Data Migration
+
+What types of data must be migrated (VM images, configurations, databases, persistent volumes)?
+
+Are there existing backup or replication mechanisms that should be used for migration?
+
+What is the expected data volume per cluster or environment?
+
+7. Testing & Validation
+
+Will Airbus provide a dedicated test environment to validate migration tools and procedures?
+
+What acceptance testing process will Airbus use for validating the migration tools?
+
+Will Airbus provide reference workloads or VNFs for migration testing?
+
+8. Security & Access
+
+What access level will the service provider receive to MD1 and MD2 environments?
+
+Are there specific Airbus security compliance requirements for the migration tools?
+
+Will the service provider require Airbus-managed VPN or secure access mechanisms?
+
+9. Documentation & Training
+
+What documentation standards should be followed for migration procedures and tools?
+
+In which format should training materials be delivered (Confluence, presentations, workshops)?
+
+How many Airbus engineers are expected to participate in the training sessions?
+
+10. Operational Support
+
+What level of operational support is expected from the service provider during live migrations?
+
+Will the service provider participate in migration execution or only provide tooling and guidance?
+
+What SLAs are expected for maintenance of the migration tools until 2029?
+
+11. Planning & Governance
+
+What is the expected team composition from the service provider (roles and expertise)?
+
+Will Airbus define sprint cadence and backlog priorities through Jira?
+
+How will change management and scope updates be handled during the project lifecycle?
+
+12. Risk & Dependency Clarification
+
+What dependencies must be completed by Airbus before migration development can start?
+
+What are the critical risks Airbus has identified for the MD1 → MD2 migration?
