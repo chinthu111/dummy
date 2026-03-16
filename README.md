@@ -1,103 +1,86 @@
-1. Platform Ownership & Responsibilities
+The Integration Test Bed (ITB) platform provides a centralized environment for integrating, validating, and testing applications before deployment into operational systems.
 
-Is Airbus responsible for installing and operating the OCPv/OpenShift platform on MD2?
+The platform enables teams to verify system interactions, validate interfaces, and ensure seamless integration across multiple applications and services.
 
-At which stage will the MD2 OCPv environment be available for migration tool development and testing?
+By providing a controlled and standardized environment, ITB helps improve system reliability, reduce integration risks, and support efficient development and testing activities.
 
-Will Airbus provide access to a pre-configured MD2 lab or staging environment?
 
-Who is responsible for lifecycle management and upgrades of the OCPv platform?
+Modern systems rely on multiple interconnected applications and services. The ITB platform enables teams to test these integrations early in the development lifecycle, ensuring that components work together correctly before deployment.
 
-2. Architecture & Platform Details
+Controlled environment for system integration
 
-Can Airbus provide the target architecture documentation for MD2 (network, storage, compute)?
+Early validation of application interfaces
 
-What OpenShift/OCPv version will be used in MD2?
+Reduced risk before production deployment
 
-What container runtime and orchestration policies will be used?
+Support for cross-team collaboration
 
-Will the VNFs run as containers on OpenShift or as VMs managed by oVirt on the platform?
+Improved system reliability and quality
 
-3. Network & Switching Scope
+ITB Platform Capabilities
 
-Is the service provider responsible for implementing the Arista MLAG configuration, or only for documenting and validating the migration procedures?
+The Integration Test Bed platform provides a range of capabilities that support application integration and system testing.
 
-Who is responsible for performing the physical switch replacement and cabling tasks during migration?
+Application Integration
 
-Are standard configuration templates for Arista switches available from Airbus?
+Integration of multiple applications and services
 
-Will Airbus provide network topology diagrams for MD1 and MD2 environments?
+API and interface validation
 
-4. Migration Scope
+Cross-system communication testing
 
-What is the estimated number of clusters, servers, and VNFs to be migrated?
 
-How many migration waves are expected between 2027–2029?
+System Testing
 
-What downtime constraints exist during VNF migration?
+End-to-end integration testing
 
-Will Airbus define the migration schedule for each environment or site?
+Functional validation of integrated systems
 
-5. Tooling & Automation
+Regression testing of application changes
 
-Does Airbus have preferred programming languages or frameworks for migration tooling?
 
-Are there existing internal automation frameworks that must be reused?
+Environment Simulation
 
-Should the migration tools integrate with Airbus CI/CD pipelines?
+Simulation of production-like environments
 
-Will Airbus provide access to internal APIs or automation interfaces for infrastructure management?
+Controlled testing scenarios
 
-6. Data Migration
+Validation of system behavior under integration conditions
 
-What types of data must be migrated (VM images, configurations, databases, persistent volumes)?
 
-Are there existing backup or replication mechanisms that should be used for migration?
+Monitoring and Validation
 
-What is the expected data volume per cluster or environment?
+Monitoring of application interactions
 
-7. Testing & Validation
+Logging and troubleshooting support
 
-Will Airbus provide a dedicated test environment to validate migration tools and procedures?
+Validation of data flows between systems
 
-What acceptance testing process will Airbus use for validating the migration tools?
 
-Will Airbus provide reference workloads or VNFs for migration testing?
+Objectives of the ITB Platform
 
-8. Security & Access
+The primary objectives of the Integration Test Bed platform include:
 
-What access level will the service provider receive to MD1 and MD2 environments?
+Provide a standardized platform for application integration and testing
 
-Are there specific Airbus security compliance requirements for the migration tools?
+Enable early detection of integration issues
 
-Will the service provider require Airbus-managed VPN or secure access mechanisms?
+Improve system quality before production deployment
 
-9. Documentation & Training
+Facilitate collaboration between development and testing teams
 
-What documentation standards should be followed for migration procedures and tools?
+Support efficient validation of system interfaces and interactions
 
-In which format should training materials be delivered (Confluence, presentations, workshops)?
+Accessing the ITB Platform
 
-How many Airbus engineers are expected to participate in the training sessions?
+To access the Integration Test Bed platform, follow the process outlined below.
 
-10. Operational Support
+Access Request Process
 
-What level of operational support is expected from the service provider during live migrations?
+Submit an ITB access request to the platform administrator
 
-Will the service provider participate in migration execution or only provide tooling and guidance?
+Obtain required approvals
 
-What SLAs are expected for maintenance of the migration tools until 2029?
+Receive access credentials
 
-11. Planning & Governance
-
-What is the expected team composition from the service provider (roles and expertise)?
-
-Will Airbus define sprint cadence and backlog priorities through Jira?
-
-How will change management and scope updates be handled during the project lifecycle?
-
-12. Risk & Dependency Clarification
-
-What dependencies must be completed by Airbus before migration development can start?
-
-What are the critical risks Airbus has identified for the MD1 → MD2 migration?
+Connect to the ITB environment
