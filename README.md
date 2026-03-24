@@ -52,4 +52,4 @@ Phase	Key Activities	Key Risks
 - Remove TMP cluster	- Residual dependencies
 - Service impact
 
-has consistently expanded his impact from a junior developer into a key contributor across the ISD software lifecycle. He plays a central role in designing and developing ISD, enabling its integration with multiple systems and ensuring reliability through thorough testing. His work has helped transform ISD into a reusable, scalable component supporting multiple business areas. Ahmed demonstrates strong ownership, technical growth, and cross-functional collaboration, making him well-positioned for promotion.
+
