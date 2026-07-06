@@ -1,1 +1,126 @@
 
+{
+  "$schema": "https://portal.mipn.co.uk/topologyschema-01/schema#",
+  "nodes": [
+    {
+      "id": 1,
+      "name": "sdk-instance-1",
+      "type": "plexos",
+      "config": {
+        "templateName": "SODENS-VYOS-1.5-v23.11.28.11.13.template",
+        "osType": "linux"
+      },
+      "interfaces": [
+        {
+          "name": "mgmt",
+          "networkId": 500,
+          "ipv4Address": "10.10.0.11/24",
+          "macAddress": "52:54:00:00:01:00"
+        },
+        {
+          "name": "toModem",
+          "networkId": 1011,
+          "ipv4Address": "172.16.101.1/30",
+          "macAddress": "52:54:00:00:01:01"
+        },
+        {
+          "name": "userLan",
+          "networkId": 601,
+          "ipv4Address": "10.0.1.1/24",
+          "macAddress": "52:54:00:00:01:02"
+        }
+      ]
+    },
+    {
+      "id": 9001001,
+      "name": "modem1L1",
+      "type": "netsim_link",
+      "config": {
+        "templateName": "SODENS-LinkVM-v1.6.1.template",
+        "osType": "linux"
+      },
+      "tags": [
+        "netsim_link"
+      ],
+      "interfaces": [
+        {
+          "name": "mgmt",
+          "networkId": 500,
+          "ipv4Address": "10.10.0.21/24",
+          "macAddress": "52:54:00:00:02:00"
+        },
+        {
+          "name": "toPlexos",
+          "networkId": 1011,
+          "ipv4Address": "172.16.101.2/30",
+          "macAddress": "52:54:00:00:02:01"
+        },
+        {
+          "name": "toNetwork",
+          "networkId": 1,
+          "ipv4Address": "172.20.1.10/24",
+          "macAddress": "52:54:00:00:02:02"
+        }
+      ]
+    },
+    {
+      "id": 1003,
+      "name": "netsim-controller",
+      "description": "netsim_Runner",
+      "type": "netsim_runner",
+      "config": {
+        "templateName": "Linux-ubuntu-20.04lts-v24.01.template",
+        "osType": "linux"
+      },
+      "tags": [
+        "netsim_runner",
+        "scenario_commander",
+        "netsim_lbm",
+        "gui"
+      ],
+      "interfaces": [
+        {
+          "name": "mgmt",
+          "networkId": 500,
+          "ipv4Address": "10.10.0.30/24",
+          "macAddress": "52:54:00:00:03:00"
+        }
+      ]
+    }
+  ],
+  "networks": [
+    {
+      "type": "managed",
+      "name": "Network1",
+      "id": 1,
+      "maximumBandwidth": 20000000,
+      "defaults": {
+        "bandwidth": 10000000,
+        "latency": 10,
+        "jitter": 1,
+        "loss": 0,
+        "corruption": 0,
+        "mtu": 1500
+      },
+      "cidr": "172.20.1.0/24"
+    },
+    {
+      "type": "unmanaged",
+      "name": "modem1L1_nodlep",
+      "id": 1011,
+      "cidr": "172.16.101.0/30"
+    },
+    {
+      "type": "unmanaged",
+      "name": "UserLan1",
+      "id": 601,
+      "cidr": "10.0.1.0/24"
+    },
+    {
+      "type": "unmanaged",
+      "name": "mgmt",
+      "id": 500,
+      "cidr": "10.10.0.0/24"
+    }
+  ]
+}
