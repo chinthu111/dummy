@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-07-30T00:00:00.000Z" agent="Codex" version="24.7.17" type="device">
+  <diagram id="high-level-architecture" name="High-Level Architecture">
+    <mxGraphModel dx="1700" dy="1050" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1050" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="Topology Builder - High-Level Architecture" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=28;fontStyle=1;fontColor=#172033;" vertex="1" parent="1">
+          <mxGeometry x="50" y="25" width="850" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="subtitle" value="Layered, provider-neutral application with workspace isolation and adapter-based integrations" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontColor=#667085;" vertex="1" parent="1">
+          <mxGeometry x="50" y="65" width="1000" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="legend" value="Solid line = application/data flow&amp;nbsp;&amp;nbsp;&amp;nbsp; Dashed line = authentication/authorization" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#CBD5E1;fontColor=#475569;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1180" y="35" width="455" height="42" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="access_boundary" value="EDGE AND ACCESS" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=2;fontColor=#334155;fontSize=13;fontStyle=1;align=left;verticalAlign=top;spacingTop=12;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="40" y="115" width="455" height="590" as="geometry"/>
+        </mxCell>
+        <mxCell id="runtime_boundary" value="APPLICATION RUNTIME - SAME APP IMAGE, SEPARATE UI AND API PROCESSES" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#F8FBF9;strokeColor=#5B9A76;strokeWidth=2;fontColor=#24543A;fontSize=13;fontStyle=1;align=left;verticalAlign=top;spacingTop=12;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="530" y="115" width="700" height="590" as="geometry"/>
+        </mxCell>
+        <mxCell id="external_boundary" value="EXTERNAL SYSTEMS" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FAFAFA;strokeColor=#8B95A5;strokeWidth=2;fontColor=#374151;fontSize=13;fontStyle=1;align=left;verticalAlign=top;spacingTop=12;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="115" width="365" height="590" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="browser" value="&lt;b&gt;User Browser&lt;/b&gt;&lt;br&gt;Design, review, generate,&lt;br&gt;deploy and publish" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F1FF;strokeColor=#3B6FB6;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="70" y="175" width="170" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="nginx" value="&lt;b&gt;Nginx Reverse Proxy&lt;/b&gt;&lt;br&gt;Single public port: 443&lt;br&gt;&lt;font color=&quot;#475569&quot;&gt;/  UI | /api  API | /auth  Keycloak&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F1FF;strokeColor=#3B6FB6;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="275" y="165" width="190" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="keycloak" value="&lt;b&gt;Keycloak&lt;/b&gt;&lt;br&gt;OIDC login and identity&lt;br&gt;Future LDAP federation point" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F0EAFE;strokeColor=#7657B5;strokeWidth=2;fontColor=#2E2450;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="145" y="385" width="220" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="keycloak_db" value="&lt;b&gt;PostgreSQL&lt;/b&gt;&lt;br&gt;Keycloak users, realms,&lt;br&gt;clients and sessions" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#FFF5D9;strokeColor=#B88520;strokeWidth=2;fontColor=#4D3700;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="160" y="555" width="190" height="105" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="streamlit_ui" value="&lt;b&gt;Streamlit UI&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#24543A&quot;&gt;Primary product workflow&lt;/font&gt;&lt;br&gt;Design &amp;gt; Networks &amp;gt; Review&lt;br&gt;Generate &amp;gt; Deploy &amp;gt; Publish" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#EAF7EF;strokeColor=#23844D;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="575" y="165" width="280" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="fastapi" value="&lt;b&gt;FastAPI Service&lt;/b&gt;&lt;br&gt;Authenticated network, node&lt;br&gt;and topology endpoints&lt;br&gt;&lt;font color=&quot;#7A4E00&quot;&gt;Current API runtime state is in-memory&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#EAF7EF;strokeColor=#23844D;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="905" y="165" width="280" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="orchestration" value="&lt;b&gt;UI State and Orchestration&lt;/b&gt;&lt;br&gt;Workspace drafts and templates&lt;br&gt;Design apply, allocation and validation&lt;br&gt;Review and workflow readiness" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F1F8F4;strokeColor=#5B9A76;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="575" y="380" width="280" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="core" value="&lt;b&gt;Application and Domain Core&lt;/b&gt;&lt;br&gt;Provider-neutral topology model&lt;br&gt;Deploy generators and provider adapters&lt;br&gt;Publish clients, API services and Copilot" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F1F8F4;strokeColor=#5B9A76;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="905" y="380" width="280" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="neutral_boundary" value="&lt;b&gt;Stable architecture boundary&lt;/b&gt;&lt;br&gt;Editable design intent becomes provider-neutral &lt;code&gt;topology.json&lt;/code&gt; before any provider-specific Terraform/OpenTofu is generated." style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFF7E6;strokeColor=#C88928;strokeWidth=2;fontColor=#5F3B00;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="665" y="580" width="430" height="90" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="providers" value="&lt;b&gt;Infrastructure Providers&lt;/b&gt;&lt;br&gt;STACKIT | Proxmox/PVE&lt;br&gt;VMware vSphere/VCF | IONOS&lt;br&gt;&lt;font color=&quot;#475569&quot;&gt;via Terraform or OpenTofu&lt;/font&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F3F4F6;strokeColor=#6B7280;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="165" width="275" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="gitlab" value="&lt;b&gt;GitLab&lt;/b&gt;&lt;br&gt;Archive generated files&lt;br&gt;or run CI plan/apply/output jobs" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F3F4F6;strokeColor=#6B7280;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="330" width="275" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="artifactory" value="&lt;b&gt;Artifactory&lt;/b&gt;&lt;br&gt;Versioned topology and&lt;br&gt;deployment bundle archive" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F3F4F6;strokeColor=#6B7280;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="465" width="275" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="llm" value="&lt;b&gt;Optional LLM Endpoint&lt;/b&gt;&lt;br&gt;Suggestion-oriented Copilot&lt;br&gt;Mock mode makes no external call" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F3F4F6;strokeColor=#6B7280;strokeWidth=2;fontColor=#172033;fontSize=14;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="600" width="275" height="80" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="data_boundary" value="PERSISTENT DATA - SHARED DOCKER VOLUME /app/data" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FFFCF2;strokeColor=#B88520;strokeWidth=2;fontColor=#6B4A00;fontSize=13;fontStyle=1;align=left;verticalAlign=top;spacingTop=10;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="530" y="735" width="700" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="workspace_store" value="&lt;b&gt;Per-Workspace Files&lt;/b&gt;&lt;br&gt;draft.json | topology.json | generated bundles&lt;br&gt;history snapshots | activity logs | templates" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#FFF5D9;strokeColor=#B88520;strokeWidth=2;fontColor=#4D3700;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="565" y="775" width="360" height="82" as="geometry"/>
+        </mxCell>
+        <mxCell id="authz_store" value="&lt;b&gt;Authorization SQLite DB&lt;/b&gt;&lt;br&gt;Principals, workspace membership&lt;br&gt;owner | editor | viewer roles" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#F0EAFE;strokeColor=#7657B5;strokeWidth=2;fontColor=#2E2450;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="965" y="775" width="230" height="82" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="artifact_flow" value="&lt;b&gt;PRIMARY ARTIFACT FLOW&lt;/b&gt;&lt;br&gt;&lt;br&gt;Workspace draft &amp;nbsp; &amp;gt; &amp;nbsp; topology.json &amp;nbsp; &amp;gt; &amp;nbsp; Terraform/OpenTofu bundle &amp;nbsp; &amp;gt; &amp;nbsp; provider, pipeline or archive" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#F8FAFC;strokeColor=#94A3B8;strokeWidth=2;fontColor=#334155;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="735" width="455" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="current_note" value="&lt;b&gt;Current boundary note&lt;/b&gt;&lt;br&gt;The Streamlit workflow owns durable project files. FastAPI exposes a separate authenticated service model and does not yet act as the persistence layer behind the UI." style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFF7E6;strokeColor=#C88928;strokeWidth=2;fontColor=#5F3B00;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="735" width="365" height="145" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="principles_title" value="ARCHITECTURE PRINCIPLES APPLIED" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=13;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="50" y="910" width="350" height="25" as="geometry"/>
+        </mxCell>
+        <mxCell id="principle_1" value="&lt;b&gt;Separation of concerns&lt;/b&gt;&lt;br&gt;UI, orchestration, core and integrations" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#E8F1FF;strokeColor=#3B6FB6;fontColor=#172033;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="50" y="940" width="285" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="principle_2" value="&lt;b&gt;Provider neutrality&lt;/b&gt;&lt;br&gt;topology.json is the stable contract" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#EAF7EF;strokeColor=#23844D;fontColor=#172033;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="365" y="940" width="285" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="principle_3" value="&lt;b&gt;Least privilege&lt;/b&gt;&lt;br&gt;OIDC identity plus workspace RBAC" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#F0EAFE;strokeColor=#7657B5;fontColor=#2E2450;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="680" y="940" width="285" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="principle_4" value="&lt;b&gt;Durable and isolated state&lt;/b&gt;&lt;br&gt;Atomic, versioned per-workspace files" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFF5D9;strokeColor=#B88520;fontColor=#4D3700;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="995" y="940" width="285" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="principle_5" value="&lt;b&gt;Adapter-based extensibility&lt;/b&gt;&lt;br&gt;Providers, publishing, identity and LLM" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#F3F4F6;strokeColor=#6B7280;fontColor=#172033;fontSize=12;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="940" width="285" height="65" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="edge_browser_proxy" value="HTTP :443" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#3B6FB6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#334155;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="browser" target="nginx">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_proxy_ui" value="/" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#3B6FB6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.35;entryX=0;entryY=0.35;" edge="1" parent="1" source="nginx" target="streamlit_ui">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_proxy_api" value="/api" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#3B6FB6;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#334155;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.75;entryX=0;entryY=0.7;" edge="1" parent="1" source="nginx" target="fastapi">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="510" y="330"/>
+              <mxPoint x="880" y="330"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_proxy_keycloak" value="/auth" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=1;entryY=0.35;" edge="1" parent="1" source="nginx" target="keycloak">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_ui_keycloak" value="OIDC login and tokens" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.85;entryX=1;entryY=0.7;" edge="1" parent="1" source="streamlit_ui" target="keycloak">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="520" y="345"/>
+              <mxPoint x="440" y="345"/>
+              <mxPoint x="440" y="460"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_api_keycloak" value="JWT issuer and JWKS" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0;exitY=1;entryX=1;entryY=1;" edge="1" parent="1" source="fastapi" target="keycloak">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="885" y="350"/>
+              <mxPoint x="500" y="350"/>
+              <mxPoint x="500" y="515"/>
+              <mxPoint x="385" y="515"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_keycloak_db" value="identity data" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="keycloak" target="keycloak_db">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="edge_ui_orchestration" value="commands and session state" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#23844D;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#24543A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="streamlit_ui" target="orchestration">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_api_core" value="domain services" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#23844D;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#24543A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="fastapi" target="core">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_orchestration_core" value="validated intent" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#23844D;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#24543A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="orchestration" target="core">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_orchestration_neutral" value="generate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C88928;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#5F3B00;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.25;entryY=0;" edge="1" parent="1" source="orchestration" target="neutral_boundary">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_core_neutral" value="provider adapters" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#C88928;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#5F3B00;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.75;entryY=0;" edge="1" parent="1" source="core" target="neutral_boundary">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="edge_orchestration_workspace" value="atomic autosave / load" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#B88520;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#4D3700;labelBackgroundColor=#FFFFFF;exitX=0.2;exitY=1;entryX=0.35;entryY=0;" edge="1" parent="1" source="orchestration" target="workspace_store">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="630" y="710"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_core_workspace" value="topology and bundles" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#B88520;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#4D3700;labelBackgroundColor=#FFFFFF;exitX=0.35;exitY=1;entryX=0.8;entryY=0;" edge="1" parent="1" source="core" target="workspace_store">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1000" y="700"/>
+              <mxPoint x="850" y="700"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_ui_authz" value="workspace role check" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0.9;exitY=1;entryX=0.3;entryY=0;" edge="1" parent="1" source="streamlit_ui" target="authz_store">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="870" y="350"/>
+              <mxPoint x="870" y="720"/>
+              <mxPoint x="1030" y="720"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_api_authz" value="workspace role check" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#7657B5;strokeWidth=2;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;fontSize=11;fontColor=#2E2450;labelBackgroundColor=#FFFFFF;exitX=0.9;exitY=1;entryX=0.75;entryY=0;" edge="1" parent="1" source="fastapi" target="authz_store">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160" y="340"/>
+              <mxPoint x="1160" y="720"/>
+              <mxPoint x="1140" y="720"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="edge_core_providers" value="IaC bundle / apply" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B7280;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#374151;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.2;entryX=0;entryY=0.6;" edge="1" parent="1" source="core" target="providers">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1245" y="410"/>
+              <mxPoint x="1245" y="240"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_core_gitlab" value="commit and pipeline" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B7280;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#374151;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.45;entryX=0;entryY=0.5;" edge="1" parent="1" source="core" target="gitlab">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_core_artifactory" value="publish artifacts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B7280;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#374151;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.7;entryX=0;entryY=0.5;" edge="1" parent="1" source="core" target="artifactory">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_core_llm" value="optional suggestions" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B7280;strokeWidth=2;endArrow=block;endFill=1;fontSize=11;fontColor=#374151;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.9;entryX=0;entryY=0.5;" edge="1" parent="1" source="core" target="llm">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1245" y="510"/>
+              <mxPoint x="1245" y="640"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
