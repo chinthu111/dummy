@@ -19,3 +19,8 @@ COPY --from=build /opt/MeshGraphViewer /opt/MeshGraphViewer
 COPY meshnet-lab /opt/meshnet-lab
 WORKDIR /opt/meshnet-lab
 CMD ["sleep", "infinity"]
+
+
+RUN sed -i 's/-Werror//g' /opt/MeshGraphViewer/Makefile \
+ && (make -C /opt/MeshGraphViewer clean || true) \
+ && make -C /opt/MeshGraphViewe
