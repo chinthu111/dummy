@@ -1,13 +1,13 @@
-# ---- stage 1: build MeshGraphViewer (compiler only here) ----
+# ---- stage 1: build MeshGraphViewer from the local copy ----
 FROM ubuntu:22.04 AS build
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential xxd libmicrohttpd-dev git ca-certificates \
+        build-essential xxd libmicrohttpd-dev \
     && rm -rf /var/lib/apt/lists/*
-WORKDIR /opt
-RUN git clone https://github.com/mwarning/MeshGraphViewer.git \
- && make -C MeshGraphViewer \
- && git clone https://github.com/mwarning/meshnet-lab.git
+COPY MeshGraphViewer /opt/MeshGraphViewer
+# clean first: a binary built on the VM itself would be linked against different library versions
+RUN (make -C /opt/MeshGraphViewer clean || true) \
+ && make -C /opt/MeshGraphViewer
 
 # ---- stage 2: small runtime image ----
 FROM ubuntu:22.04
@@ -16,6 +16,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 iproute2 iputils-ping procps libmicrohttpd12 babeld batctl kmod \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/MeshGraphViewer /opt/MeshGraphViewer
-COPY --from=build /opt/meshnet-lab     /opt/meshnet-lab
+COPY meshnet-lab /opt/meshnet-lab
 WORKDIR /opt/meshnet-lab
 CMD ["sleep", "infinity"]
