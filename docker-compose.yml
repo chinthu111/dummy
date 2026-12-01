@@ -1,50 +1,16 @@
-version: "3.9"
-
 services:
-  squash-db:
-    image: postgres:16
-    container_name: squash-db
-    environment:
-      POSTGRES_DB: squashtm
-      POSTGRES_USER: squashtm
-      POSTGRES_PASSWORD: squashtm
-    volumes:
-      - squash-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U squashtm -d squashtm"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-
-  squash:
-    image: squashtest/squash:11.0.0
-    container_name: squash-tm
-    depends_on:
-      squash-db:
-        condition: service_healthy
-    ports:
-      - "8090:8080"
-    environment:
-      SQTM_DB_TYPE: postgresql
-      SQTM_DB_HOST: squash-db
-      SQTM_DB_NAME: squashtm
-      SQTM_DB_USERNAME: squashtm
-      SQTM_DB_PASSWORD: squashtm
-    volumes:
-      - squash-logs:/opt/squash-tm/logs
+  meshlab:
+    image: meshlab:local
+    container_name: meshlab
+    privileged: true            # needed to create namespaces / bridges
+    network_mode: host          # needed for meshnet-lab's sysctl settings; viewer on VM port 8000
     restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    pids_limit: 256
-    mem_limit: 2g
-    cpus: 1.5
-
-volumes:
-  squash-db-data:
-  squash-logs:
+    stop_grace_period: 30s      # time for runner.sh to clear the network on stop
+    environment:
+      POLL_INTERVAL: "2"        # seconds between inbox checks
+      VIEWER_PORT: "8000"
+    volumes:
+      - ./runner.sh:/runner.sh:ro
+      - ./tests:/tests
+      - ./results:/results
+    command: ["bash", "/runner.sh"]
