@@ -5,9 +5,10 @@
 #   bash scripts/build-images.sh                 # all images
 #   bash scripts/build-images.sh runner plexos   # only these (deps must already exist)
 #   SODENS_TAG=v1 bash scripts/build-images.sh   # tag other than "local"
+#   SODENS_BUILD_NETWORK=default bash scripts/build-images.sh   # don't use --network=host
 #
 # Proxy: http_proxy / https_proxy / no_proxy from the environment are passed to
-# the builds automatically (only when set).
+# the builds automatically (only when set). Builds use --network=host by default.
 #
 # Images: sodens/deps (C++ third-party libs, slow ~15 min, needed only for building),
 #         sodens/link-controller, sodens/plexos, sodens/runner, sodens/commander, sodens/air
@@ -24,6 +25,12 @@ proxy_args=()
 for v in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY; do
     [ -n "${!v:-}" ] && proxy_args+=(--build-arg "${v}")
 done
+
+# Build-time network for RUN steps (apt-get etc.). Default "host" so a proxy on
+# localhost / the VM's own resolver is reachable. Set SODENS_BUILD_NETWORK=default
+# to use Docker's normal bridge network instead.
+BUILD_NETWORK="${SODENS_BUILD_NETWORK:-host}"
+proxy_args+=(--network="${BUILD_NETWORK}")
 
 export DOCKER_BUILDKIT=1
 for img in "${IMAGES[@]}"; do
