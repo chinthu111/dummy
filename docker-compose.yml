@@ -1,16 +1,109 @@
 services:
-  meshlab:
-    image: meshlab:local
-    container_name: meshlab
-    privileged: true            # needed to create namespaces / bridges
-    network_mode: host          # needed for meshnet-lab's sysctl settings; viewer on VM port 8000
-    restart: unless-stopped
-    stop_grace_period: 30s      # time for runner.sh to clear the network on stop
+  keycloak-db:
+    image: postgres:17-alpine
+    container_name: mylab_keycloak_db
     environment:
-      POLL_INTERVAL: "2"        # seconds between inbox checks
-      VIEWER_PORT: "8000"
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
     volumes:
-      - ./runner.sh:/runner.sh:ro
-      - ./tests:/tests
-      - ./results:/results
-    command: ["bash", "/runner.sh"]
+      - keycloak_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.7.0}
+    container_name: mylab_keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://keycloak.localhost:8080}
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+      TOPOLOGY_UI_CLIENT_SECRET: ${TOPOLOGY_UI_CLIENT_SECRET:?Set TOPOLOGY_UI_CLIENT_SECRET}
+      TOPOLOGY_UI_REDIRECT_URI: ${TOPOLOGY_UI_REDIRECT_URI:-http://localhost:8501/oauth2callback}
+      TOPOLOGY_UI_WEB_ORIGIN: ${TOPOLOGY_UI_WEB_ORIGIN:-http://localhost:8501}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak/topology-builder-realm.json:/opt/keycloak/data/import/topology-builder-realm.json:ro
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/localhost/9000",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  api:
+    image: ${TOPOLOGY_APP_IMAGE:?Set TOPOLOGY_APP_IMAGE to the loaded app image name}
+    container_name: mylab_api
+    command: ["uvicorn", "api.server:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      PYTHONPATH: /app
+      AUTH_MODE: ${AUTH_MODE:-keycloak}
+      AUTH_AUTO_PROVISION: ${AUTH_AUTO_PROVISION:-true}
+      AUTH_AUTO_CLAIM_UNOWNED_WORKSPACE: ${AUTH_AUTO_CLAIM_UNOWNED_WORKSPACE:-false}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:-http://keycloak.localhost:8080}/realms/topology-builder
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/topology-builder/protocol/openid-connect/certs
+      KEYCLOAK_API_AUDIENCE: topology-api
+      CORS_ALLOWED_ORIGINS: ${TOPOLOGY_UI_WEB_ORIGIN:-http://localhost:8501}
+    ports:
+      - "8000:8000"
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ui:
+    image: ${TOPOLOGY_APP_IMAGE:?Set TOPOLOGY_APP_IMAGE to the loaded app image name}
+    container_name: mylab_ui
+    command: ["python", "scripts/start_streamlit.py"]
+    environment:
+      PYTHONPATH: /app
+      AUTH_MODE: ${AUTH_MODE:-keycloak}
+      AUTH_AUTO_PROVISION: ${AUTH_AUTO_PROVISION:-true}
+      AUTH_AUTO_CLAIM_UNOWNED_WORKSPACE: ${AUTH_AUTO_CLAIM_UNOWNED_WORKSPACE:-false}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:-http://keycloak.localhost:8080}/realms/topology-builder
+      OIDC_PROVIDER_NAME: keycloak
+      OIDC_REDIRECT_URI: ${TOPOLOGY_UI_REDIRECT_URI:-http://localhost:8501/oauth2callback}
+      OIDC_COOKIE_SECRET: ${OIDC_COOKIE_SECRET:?Set OIDC_COOKIE_SECRET}
+      OIDC_CLIENT_ID: topology-ui
+      OIDC_CLIENT_SECRET: ${TOPOLOGY_UI_CLIENT_SECRET:?Set TOPOLOGY_UI_CLIENT_SECRET}
+      OIDC_SERVER_METADATA_URL: http://keycloak:8080/realms/topology-builder/.well-known/openid-configuration
+    ports:
+      - "8501:8501"
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      api:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  keycloak_db_data:
+  app_data:
