@@ -1,0 +1,239 @@
+# SODENS local lab — docker compose deployment (alternative to containerlab).
+#
+#   1. build images once:      bash scripts/build-images.sh
+#   2. load kernel modules:    bash scripts/kernel-modules.sh      (host, once per boot)
+#   3. start:                  docker compose up -d
+#   4. stop:                   docker compose down                 (add -v to also wipe InfluxDB/Grafana data)
+#
+# Inputs (mounted, read on (re)start — no image rebuild needed):
+#   config/topology.json                       runner topology (auto-loaded by runner-agent)
+#   config/inputFiles/*.csv, *.json            scenario_commander run books + Nomad template
+#   config/link_behaviour_model/config.yml     link_behaviour_model settings
+# Results:
+#   Grafana   http://localhost:3000  (dashboard "SODENS link monitoring", anonymous viewer; admin/admin)
+#   InfluxDB  http://10.10.0.3:8086  database link_monitoring_db (data_rate, link_state, node_state)
+#
+# Wiring: containerlab's point-to-point veth cables become small two-member Docker
+# bridge networks ("cables"). Docker does not fix interface names, so the entrypoints
+# rename interfaces by subnet (IFACE_MAP, see docker/common/iface-map.sh) to keep
+# eth0 = mgmt, eth1/eth2 = data exactly as in the containerlab lab:
+#
+#   plexosA -eth1- [cable-a] -eth1- linkA -eth2- [air-a] -eth1- air -eth2- [air-b] -eth2- linkB -eth1- [cable-b] -eth1- plexosB
+#
+# IPs/MACs on the mgmt network and in the containers match config/topology.json,
+# so scripts/*.sh and tests/ work unchanged (they auto-detect the container names).
+# Do not run this and the containerlab lab at the same time (same 10.10.0.0/24 subnet).
+
+name: sodens
+
+services:
+  # ------------------------------------------------------------ monitoring --
+  influxdb:
+    image: influxdb:1.8
+    container_name: sodens-influxdb
+    hostname: influxdb
+    restart: unless-stopped
+    environment:
+      INFLUXDB_DB: link_monitoring_db
+      INFLUXDB_HTTP_AUTH_ENABLED: "false"
+    volumes:
+      - influxdb-data:/var/lib/influxdb
+    networks:
+      mgmt: { ipv4_address: 10.10.0.3 }
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: sodens-grafana
+    hostname: grafana
+    restart: unless-stopped
+    depends_on: [influxdb]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/link-monitoring.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      mgmt: { ipv4_address: 10.10.0.4 }
+
+  # --------------------------------------------------------------- control --
+  runner:
+    image: sodens/runner:${SODENS_TAG:-local}
+    container_name: sodens-runner
+    hostname: runner
+    restart: unless-stopped
+    networks:
+      mgmt: { ipv4_address: 10.10.0.2 }
+
+  runner-agent:
+    # auto-loads config/topology.json into the runner and exports link state to InfluxDB
+    image: sodens/commander:${SODENS_TAG:-local}
+    container_name: sodens-runner-agent
+    hostname: runner-agent
+    restart: unless-stopped
+    depends_on: [runner, influxdb]
+    command: ["python", "/opt/sodens/compose/runner_agent.py"]
+    environment:
+      RUNNER_URL: http://10.10.0.2:5000/api/v1_0
+      INFLUXDB_URL: http://10.10.0.3:8086
+      INFLUXDB_DB: link_monitoring_db
+      TOPOLOGY_JSON: /opt/sodens/config/topology.json
+      AUTO_LOAD: "${SODENS_AUTO_LOAD:-1}"
+      EXPORT_INTERVAL: "5"
+    volumes:
+      - ./compose:/opt/sodens/compose:ro
+      - ./config:/opt/sodens/config:ro
+    networks:
+      mgmt: { ipv4_address: 10.10.0.5 }
+
+  commander:
+    image: sodens/commander:${SODENS_TAG:-local}
+    container_name: sodens-commander
+    hostname: commander
+    restart: unless-stopped
+    environment:
+      LBM_CONFIG: /opt/sodens/config/link_behaviour_model/config.yml
+    volumes:
+      # inputs from the host instead of the copies baked into the image
+      - ./config:/opt/sodens/config
+      - ./config/inputFiles:/opt/sodens/scenario_commander/inputFiles
+    networks:
+      mgmt: { ipv4_address: 10.10.0.10 }
+
+  # ---------------------------------------------------------- Plexos nodes --
+  plexosA:
+    image: sodens/plexos:${SODENS_TAG:-local}
+    container_name: sodens-plexosA
+    hostname: plexosA
+    restart: unless-stopped
+    privileged: true
+    environment:
+      IFACE_MAP: "eth0=10.10.0. eth1=172.30.11."
+      IFACE_FLUSH: "eth1"
+      IFACE_GATEWAY: "10.10.0.1"
+      DATA_MAC: "02:00:00:00:01:01"
+      DATA_IP: "192.168.100.1/24"
+      ENABLE_DLEP: "${SODENS_DLEP:-0}"
+      ENABLE_NOMAD: "${SODENS_NOMAD:-0}"
+    networks:
+      mgmt:    { ipv4_address: 10.10.0.11 }
+      cable-a: { ipv4_address: 172.30.11.2 }
+
+  plexosB:
+    image: sodens/plexos:${SODENS_TAG:-local}
+    container_name: sodens-plexosB
+    hostname: plexosB
+    restart: unless-stopped
+    privileged: true
+    environment:
+      IFACE_MAP: "eth0=10.10.0. eth1=172.30.12."
+      IFACE_FLUSH: "eth1"
+      IFACE_GATEWAY: "10.10.0.1"
+      DATA_MAC: "02:00:00:00:01:02"
+      DATA_IP: "192.168.100.2/24"
+      ENABLE_DLEP: "${SODENS_DLEP:-0}"
+      ENABLE_NOMAD: "${SODENS_NOMAD:-0}"
+    networks:
+      mgmt:    { ipv4_address: 10.10.0.12 }
+      cable-b: { ipv4_address: 172.30.12.2 }
+
+  # ----------------------------------------------------- NetSim:Link nodes --
+  linkA:
+    image: sodens/link-controller:${SODENS_TAG:-local}
+    container_name: sodens-linkA
+    hostname: linkA
+    restart: unless-stopped
+    privileged: true
+    depends_on: [influxdb]
+    environment:
+      IFACE_MAP: "eth0=10.10.0. eth1=172.30.11. eth2=172.30.21."
+      IFACE_FLUSH: "eth1 eth2"
+      IFACE_GATEWAY: "10.10.0.1"
+      BR0_IP: "192.168.100.201/24"
+      ENABLE_DLEP: "${SODENS_DLEP:-0}"
+      ENABLE_MONITORING: "${SODENS_MONITORING:-1}"
+      INFLUXDB_URL: "http://10.10.0.3:8086"
+      LOG_LEVEL: "${SODENS_LOG_LEVEL:-INFO}"
+    networks:
+      mgmt:    { ipv4_address: 10.10.0.21 }
+      cable-a: { ipv4_address: 172.30.11.3 }
+      air-a:   { ipv4_address: 172.30.21.2 }
+
+  linkB:
+    image: sodens/link-controller:${SODENS_TAG:-local}
+    container_name: sodens-linkB
+    hostname: linkB
+    restart: unless-stopped
+    privileged: true
+    depends_on: [influxdb]
+    environment:
+      IFACE_MAP: "eth0=10.10.0. eth1=172.30.12. eth2=172.30.22."
+      IFACE_FLUSH: "eth1 eth2"
+      IFACE_GATEWAY: "10.10.0.1"
+      BR0_IP: "192.168.100.202/24"
+      ENABLE_DLEP: "${SODENS_DLEP:-0}"
+      ENABLE_MONITORING: "${SODENS_MONITORING:-1}"
+      INFLUXDB_URL: "http://10.10.0.3:8086"
+      LOG_LEVEL: "${SODENS_LOG_LEVEL:-INFO}"
+    networks:
+      mgmt:    { ipv4_address: 10.10.0.22 }
+      cable-b: { ipv4_address: 172.30.12.3 }
+      air-b:   { ipv4_address: 172.30.22.2 }
+
+  # --------------------------------------------------- shared radio segment --
+  air:
+    image: sodens/air:${SODENS_TAG:-local}
+    container_name: sodens-air
+    hostname: air
+    restart: unless-stopped
+    privileged: true
+    environment:
+      IFACE_MAP: "eth0=10.10.0. eth1=172.30.21. eth2=172.30.22."
+      IFACE_FLUSH: "eth1 eth2"
+      IFACE_GATEWAY: "10.10.0.1"
+      AIR_PORTS: "eth1 eth2"
+    networks:
+      mgmt:  { ipv4_address: 10.10.0.30 }
+      air-a: { ipv4_address: 172.30.21.3 }
+      air-b: { ipv4_address: 172.30.22.3 }
+
+networks:
+  mgmt:
+    name: sodens-compose-mgmt
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+          gateway: 10.10.0.1
+  # Point-to-point "cables", two members each. NOT `internal: true`: Docker's
+  # rules for internal networks drop packets whose source IP is outside the
+  # network's subnet, and the lab's data traffic (192.168.100.x) crosses these
+  # bridges. NAT is disabled instead; iface-map.sh keeps the default route on mgmt.
+  cable-a:
+    name: sodens-cable-a
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+    ipam: { config: [ { subnet: 172.30.11.0/29 } ] }
+  cable-b:
+    name: sodens-cable-b
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+    ipam: { config: [ { subnet: 172.30.12.0/29 } ] }
+  air-a:
+    name: sodens-air-a
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+    ipam: { config: [ { subnet: 172.30.21.0/29 } ] }
+  air-b:
+    name: sodens-air-b
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+    ipam: { config: [ { subnet: 172.30.22.0/29 } ] }
+
+volumes:
+  influxdb-data:
+  grafana-data:

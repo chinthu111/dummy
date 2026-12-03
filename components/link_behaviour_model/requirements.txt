@@ -1,0 +1,5 @@
+# link_behaviour_model also imports scenario_commander, so install
+# ../scenario_commander/requirements.txt as well.
+colorama==0.4.6
+opendis==1.0
+PyYAML==6.0.3

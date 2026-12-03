@@ -1,0 +1,4 @@
+# Everything in local-setup runs inside Linux (WSL / containers): force LF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

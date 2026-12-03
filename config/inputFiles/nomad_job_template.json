@@ -1,0 +1,28 @@
+{
+  "jobtypes": {
+    "bash": {
+      "Job": {
+        "ID": "placeholder",
+        "Name": "placeholder",
+        "Type": "batch",
+        "Datacenters": ["dc1"],
+        "TaskGroups": [
+          {
+            "Name": "traffic",
+            "Count": 1,
+            "Tasks": [
+              {
+                "Name": "tool",
+                "Driver": "raw_exec",
+                "Config": {
+                  "command": "/bin/bash",
+                  "args": ["/opt/sodens/run_tool.sh"]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

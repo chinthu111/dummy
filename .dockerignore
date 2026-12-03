@@ -1,0 +1,13 @@
+# Build context for all images is local-setup/ — keep it small.
+**/.git
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/build
+**/node_modules
+topology/clab-*
+artifacts
+tests
+scripts

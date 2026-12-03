@@ -1,0 +1,2 @@
+{'timestamp': 8, 'type': 'trafficStart', 'flowId': 1, 'startIds': [1], 'endIds': [2], 'tool': 'iperf2', 'transportProtocol': 'udp', 'rate': 1000000, 'port': 5001}
+{'timestamp': 30, 'type': 'trafficStop', 'flowId': 1, 'startIds': [1], 'endIds': [2], 'tool': 'iperf2', 'transportProtocol': 'udp', 'rate': 1000000, 'port': 5001}

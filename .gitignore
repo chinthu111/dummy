@@ -1,0 +1,10 @@
+# containerlab lab directory
+topology/clab-*/
+topology/.*.clab.yml.bak
+# collected logs
+artifacts/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

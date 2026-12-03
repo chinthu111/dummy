@@ -1,0 +1,11 @@
+# Load every dashboard JSON from /var/lib/grafana/dashboards (mounted from grafana/dashboards/).
+apiVersion: 1
+
+providers:
+  - name: sodens
+    folder: SODENS
+    type: file
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

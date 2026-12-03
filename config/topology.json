@@ -1,0 +1,78 @@
+{
+  "$schema": "https://portal.mipu.co.at/topology/schema-01/schema#",
+  "name": "sodens-local-2node",
+  "description": "Local containerlab topology: 2 Plexos nodes, 2 NetSim:Link nodes, 1 managed radio network. IPs and MACs must match topology/sodens.clab.yml. Plexos nodes must be listed BEFORE the link nodes (runner/simulation_runner_base.py matches link nodes to the first node sharing 2 networks).",
+  "networks": [
+    { "id": 1,   "name": "mgmt",          "type": "management" },
+    { "id": 11,  "name": "plexosA-linkA", "type": "point_to_point" },
+    { "id": 12,  "name": "plexosB-linkB", "type": "point_to_point" },
+    { "id": 21,  "name": "lan-plexosA",   "type": "lan" },
+    { "id": 22,  "name": "lan-plexosB",   "type": "lan" },
+    {
+      "id": 100,
+      "name": "radio-net-100",
+      "type": "netsim_managed",
+      "maximumBandwidth": 10000000,
+      "defaults": {
+        "bandwidth": 5000000,
+        "latency": 20000,
+        "jitter": 0,
+        "loss": 0,
+        "corruption": 0,
+        "resources": 100,
+        "relativeLinkQualityReceive": 100,
+        "relativeLinkQualityTransmit": 100
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "name": "plexosA",
+      "type": "plexos",
+      "interfaces": [
+        { "name": "mgmt",    "networkId": 1,  "macAddr": "02:00:00:00:00:11", "ipv4Addr": "10.10.0.11/24" },
+        { "name": "toModem", "networkId": 11, "macAddr": "02:00:00:00:01:01", "ipv4Addr": "192.168.100.1/24" },
+        { "name": "to_Lan",  "networkId": 21, "macAddr": "02:00:00:00:01:01", "ipv4Addr": "192.168.100.1/24" }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "plexosB",
+      "type": "plexos",
+      "interfaces": [
+        { "name": "mgmt",    "networkId": 1,  "macAddr": "02:00:00:00:00:12", "ipv4Addr": "10.10.0.12/24" },
+        { "name": "toModem", "networkId": 12, "macAddr": "02:00:00:00:01:02", "ipv4Addr": "192.168.100.2/24" },
+        { "name": "to_Lan",  "networkId": 22, "macAddr": "02:00:00:00:01:02", "ipv4Addr": "192.168.100.2/24" }
+      ]
+    },
+    {
+      "id": 101,
+      "name": "linkA",
+      "type": "netsim_link",
+      "interfaces": [
+        { "name": "mgmt",      "networkId": 1,   "macAddr": "02:00:00:00:00:21", "ipv4Addr": "10.10.0.21/24" },
+        { "name": "toPlexos",  "networkId": 11,  "macAddr": "02:00:00:00:02:01", "ipv4Addr": "192.168.100.201/24" },
+        { "name": "toNetwork", "networkId": 100, "macAddr": "02:00:00:00:03:01", "ipv4Addr": "" }
+      ]
+    },
+    {
+      "id": 102,
+      "name": "linkB",
+      "type": "netsim_link",
+      "interfaces": [
+        { "name": "mgmt",      "networkId": 1,   "macAddr": "02:00:00:00:00:22", "ipv4Addr": "10.10.0.22/24" },
+        { "name": "toPlexos",  "networkId": 12,  "macAddr": "02:00:00:00:02:02", "ipv4Addr": "192.168.100.202/24" },
+        { "name": "toNetwork", "networkId": 100, "macAddr": "02:00:00:00:03:02", "ipv4Addr": "" }
+      ]
+    },
+    {
+      "id": 200,
+      "name": "runner",
+      "type": "netsim_runner",
+      "interfaces": [
+        { "name": "mgmt", "networkId": 1, "macAddr": "02:00:00:00:00:02", "ipv4Addr": "10.10.0.2/24" }
+      ]
+    }
+  ]
+}

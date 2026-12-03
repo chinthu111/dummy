@@ -1,0 +1,15 @@
+# Grafana datasource for the SODENS link monitoring database (InfluxDB 1.8, InfluxQL).
+apiVersion: 1
+
+datasources:
+  - name: SODENS InfluxDB
+    uid: sodens-influx
+    type: influxdb
+    access: proxy
+    url: http://10.10.0.3:8086
+    isDefault: true
+    editable: true
+    jsonData:
+      dbName: link_monitoring_db
+      httpMode: GET
+      timeInterval: 5s

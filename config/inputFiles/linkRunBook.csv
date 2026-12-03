@@ -1,0 +1,4 @@
+{'timestamp': 5, 'type': 'linkUp', 'startId': 1, 'endId': 2, 'networkId': 100}{'timestamp': 5, 'type': 'linkUp', 'startId': 2, 'endId': 1, 'networkId': 100}
+{'timestamp': 20, 'type': 'linkUpdate', 'startId': 1, 'endId': 2, 'networkId': 100, 'latency': 100000, 'bandwidth': 2000000}{'timestamp': 20, 'type': 'linkUpdate', 'startId': 2, 'endId': 1, 'networkId': 100, 'latency': 100000, 'bandwidth': 2000000}
+{'timestamp': 35, 'type': 'linkDown', 'startId': 1, 'endId': 2, 'networkId': 100}{'timestamp': 35, 'type': 'linkDown', 'startId': 2, 'endId': 1, 'networkId': 100}
+{'timestamp': 50, 'type': 'linkUp', 'startId': 1, 'endId': 2, 'networkId': 100, 'latency': 10000}{'timestamp': 50, 'type': 'linkUp', 'startId': 2, 'endId': 1, 'networkId': 100, 'latency': 10000}

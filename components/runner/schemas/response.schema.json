@@ -1,0 +1,5 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Local-setup stand-in for /etc/netsim/runner/response.schema.json (referenced by runner/app.py but not used for validation).",
+  "type": ["array", "object"]
+}

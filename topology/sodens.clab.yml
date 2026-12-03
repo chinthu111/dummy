@@ -1,0 +1,91 @@
+# containerlab topology for the SODENS local integration lab.
+#
+#   plexosA --eth1--eth1-- linkA[br0] --eth2--eth1-- air[br-air] --eth2--eth2-- [br0]linkB --eth1--eth1-- plexosB
+#   all nodes: eth0 on the mgmt network 10.10.0.0/24 (runner, influxdb, commander too)
+#
+# Toggles (environment variables read by containerlab when deploying):
+#   SODENS_DLEP=1        DLEP modem in link_controller + LL-DLEP router on Plexos nodes
+#   SODENS_NOMAD=1       Nomad dev agent on Plexos nodes (traffic run books)
+#   SODENS_MONITORING=0  disable link monitoring (InfluxDB)
+#   SODENS_LOG_LEVEL     link_controller verbosity (default INFO)
+#
+# IPs and MAC addresses here MUST match config/topology.json.
+name: sodens
+
+mgmt:
+  network: sodens-mgmt
+  ipv4-subnet: 10.10.0.0/24
+
+topology:
+  defaults:
+    kind: linux
+
+  nodes:
+    # ---------------------------------------------------------- control --
+    influxdb:
+      image: influxdb:1.8
+      mgmt-ipv4: 10.10.0.3
+      env:
+        INFLUXDB_DB: link_monitoring_db
+        INFLUXDB_HTTP_AUTH_ENABLED: "false"
+
+    runner:
+      image: sodens/runner:local
+      mgmt-ipv4: 10.10.0.2
+
+    commander:
+      image: sodens/commander:local
+      mgmt-ipv4: 10.10.0.10
+
+    # ------------------------------------------------------ Plexos nodes --
+    plexosA:
+      image: sodens/plexos:local
+      mgmt-ipv4: 10.10.0.11
+      env:
+        DATA_MAC: "02:00:00:00:01:01"
+        DATA_IP: "192.168.100.1/24"
+        ENABLE_DLEP: "${SODENS_DLEP:=0}"
+        ENABLE_NOMAD: "${SODENS_NOMAD:=0}"
+
+    plexosB:
+      image: sodens/plexos:local
+      mgmt-ipv4: 10.10.0.12
+      env:
+        DATA_MAC: "02:00:00:00:01:02"
+        DATA_IP: "192.168.100.2/24"
+        ENABLE_DLEP: "${SODENS_DLEP:=0}"
+        ENABLE_NOMAD: "${SODENS_NOMAD:=0}"
+
+    # ------------------------------------------------- NetSim:Link nodes --
+    linkA:
+      image: sodens/link-controller:local
+      mgmt-ipv4: 10.10.0.21
+      env:
+        BR0_IP: "192.168.100.201/24"
+        ENABLE_DLEP: "${SODENS_DLEP:=0}"
+        ENABLE_MONITORING: "${SODENS_MONITORING:=1}"
+        INFLUXDB_URL: "http://10.10.0.3:8086"
+        LOG_LEVEL: "${SODENS_LOG_LEVEL:=INFO}"
+
+    linkB:
+      image: sodens/link-controller:local
+      mgmt-ipv4: 10.10.0.22
+      env:
+        BR0_IP: "192.168.100.202/24"
+        ENABLE_DLEP: "${SODENS_DLEP:=0}"
+        ENABLE_MONITORING: "${SODENS_MONITORING:=1}"
+        INFLUXDB_URL: "http://10.10.0.3:8086"
+        LOG_LEVEL: "${SODENS_LOG_LEVEL:=INFO}"
+
+    # -------------------------------------------- shared radio segment --
+    air:
+      image: sodens/air:local
+      mgmt-ipv4: 10.10.0.30
+      env:
+        AIR_PORTS: "eth1 eth2"
+
+  links:
+    - endpoints: ["plexosA:eth1", "linkA:eth1"]
+    - endpoints: ["plexosB:eth1", "linkB:eth1"]
+    - endpoints: ["linkA:eth2", "air:eth1"]
+    - endpoints: ["linkB:eth2", "air:eth2"]

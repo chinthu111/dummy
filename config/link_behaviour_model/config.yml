@@ -1,0 +1,32 @@
+# link_behaviour_model configuration — INPUT FILE, mounted into the commander
+# container by docker-compose.yml (LBM_CONFIG points here). Edit on the host;
+# the next `make lbm` / link_behaviour_model start reads the new values.
+
+# Topology shared with the runner and scenario_commander (same mounted folder)
+topology: /opt/sodens/config/topology.json
+
+# UDP port on which DIS PDUs are received (tools/dis_sender.py sends here)
+port: 3001
+
+# Seconds between link state evaluations. Keep >= 1: the DIS reader also
+# sleeps this long between reads, and 0 turns both loops into busy loops.
+refresh_rate: 1
+
+# 'debug' prints received DIS data and every command batch
+log_level: debug
+
+# true = send link commands to the runner (http://<netsim_runner>:5000)
+send_netsim_cmd: true
+
+# topology node id -> DIS entity id (empty = same ids; plexosA=1, plexosB=2)
+id_mapping: {}
+
+# Link model per managed network (module in link_behaviour_model/link_model/)
+link_model_definitions:
+  - networkId: 100
+    file: simple_link_model
+
+# simple_link_model: link up below this distance (metres), down above it
+distance_thresholds:
+  - networkId: 100
+    threshold: 1000

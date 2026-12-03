@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!--
+  LL-DLEP configuration for the simulated Plexos node, acting as DLEP ROUTER.
+  Its peer is the DLEP MODEM inside link_controller, which discovers on br0
+  of the NetSim:Link node (see components/link_controller/resources/dlep/ll_dlep_config.xml).
+-->
+<config>
+  <params>
+    <local-type>router</local-type>
+    <peer-type>Plexos:Router</peer-type>
+
+    <discovery-enable>1</discovery-enable>
+    <discovery-iface>eth1</discovery-iface>
+    <discovery-interval>5</discovery-interval>
+    <discovery-mcast-address>224.0.0.117</discovery-mcast-address>
+    <discovery-port>854</discovery-port>
+    <discovery-ttl>255</discovery-ttl>
+
+    <session-iface>eth1</session-iface>
+    <session-port>854</session-port>
+    <session-ttl>255</session-ttl>
+
+    <heartbeat-interval>60</heartbeat-interval>
+    <heartbeat-threshold>4</heartbeat-threshold>
+
+    <log-level>2</log-level>
+    <log-file>/var/log/dlep_router.log</log-file>
+
+    <protocol-config-file>/etc/sodens/dlep/protocol/dlep-rfc-8175.xml</protocol-config-file>
+    <protocol-config-schema>/etc/sodens/dlep/protocol/protocol-config.xsd</protocol-config-schema>
+  </params>
+</config>

@@ -1,0 +1,173 @@
+{
+  "uid": "sodens-links",
+  "title": "SODENS link monitoring",
+  "description": "Configured link state (runner, via runner-agent) and measured traffic (link_controller monitoring).",
+  "tags": ["sodens"],
+  "timezone": "browser",
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "state-timeline",
+      "title": "Link state (runner)",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 6 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"up\") FROM \"link_state\" WHERE $timeFilter GROUP BY time($__interval), \"link\" fill(previous)",
+          "alias": "link $tag_link"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": {
+                "0": { "text": "DOWN", "color": "red" },
+                "1": { "text": "UP", "color": "green" } } }
+          ],
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "showValue": "auto", "mergeValues": true, "legend": { "showLegend": false } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Measured throughput per flow",
+      "description": "From ebtables counters in link_controller (data_rate.number_bytes is bytes per second).",
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"number_bytes\") * 8 FROM \"data_rate\" WHERE $timeFilter GROUP BY time($__interval), \"host\", \"src_mac\", \"dest_mac\" fill(null)",
+          "alias": "$tag_host $tag_src_mac → $tag_dest_mac"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bps", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Configured bandwidth (runner)",
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"bandwidth\") * last(\"up\") FROM \"link_state\" WHERE $timeFilter GROUP BY time($__interval), \"link\" fill(previous)",
+          "alias": "link $tag_link"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bps", "min": 0, "custom": { "lineInterpolation": "stepAfter" } }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Utilisation (measured / configured limit)",
+      "gridPos": { "x": 0, "y": 14, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"number_bytes\") * 8 / mean(\"data_rate_limit\") * 100 FROM \"data_rate\" WHERE $timeFilter GROUP BY time($__interval), \"host\", \"src_mac\", \"dest_mac\" fill(null)",
+          "alias": "$tag_host $tag_src_mac → $tag_dest_mac"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Packets per second",
+      "gridPos": { "x": 12, "y": 14, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"number_packets\") FROM \"data_rate\" WHERE $timeFilter GROUP BY time($__interval), \"host\", \"src_mac\", \"dest_mac\" fill(null)",
+          "alias": "$tag_host $tag_src_mac → $tag_dest_mac"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "pps", "min": 0 }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Configured latency / jitter (runner)",
+      "gridPos": { "x": 0, "y": 22, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"latency\") AS \"latency\", last(\"jitter\") AS \"jitter\" FROM \"link_state\" WHERE $timeFilter GROUP BY time($__interval), \"link\" fill(previous)",
+          "alias": "link $tag_link $col"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "µs", "min": 0, "custom": { "lineInterpolation": "stepAfter" } }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Configured loss / corruption (runner)",
+      "gridPos": { "x": 12, "y": 22, "w": 12, "h": 8 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"loss\") AS \"loss\", last(\"corruption\") AS \"corruption\" FROM \"link_state\" WHERE $timeFilter GROUP BY time($__interval), \"link\" fill(previous)",
+          "alias": "link $tag_link $col"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "custom": { "lineInterpolation": "stepAfter" } }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Nodes reachable (runner)",
+      "gridPos": { "x": 0, "y": 30, "w": 24, "h": 4 },
+      "datasource": { "type": "influxdb", "uid": "sodens-influx" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"active\") FROM \"node_state\" WHERE $timeFilter GROUP BY \"node\"",
+          "alias": "node $tag_node"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": {
+                "0": { "text": "DOWN", "color": "red" },
+                "1": { "text": "ACTIVE", "color": "green" } } }
+          ],
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "textMode": "value_and_name" }
+    }
+  ]
+}

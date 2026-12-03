@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<config>
+  <params>
+    <local-type>modem</local-type>
+    <discovery-enable>1</discovery-enable>
+
+    <discovery-iface>br0</discovery-iface>
+
+    <discovery-ttl>255</discovery-ttl>
+    <session-ttl>255</session-ttl>
+
+    <discovery-mcast-address>224.0.0.117</discovery-mcast-address>
+    <discovery-interval>60</discovery-interval>
+
+    <heartbeat-interval>600</heartbeat-interval>
+    <heartbeat-threshold>60</heartbeat-threshold>
+
+    <log-level>3</log-level>
+    <log-file>/var/log/dlep_modem.log</log-file>
+    <protocol-config-file>/usr/etc/netsim/link_controller/dlep/protocol/dlep-rfc-8175.xml</protocol-config-file>
+    <protocol-config-schema>/usr/etc/netsim/link_controller/dlep/protocol/protocol-config.xsd</protocol-config-schema>
+    <peer-type>NetSim:Link</peer-type>
+  </params>
+</config>

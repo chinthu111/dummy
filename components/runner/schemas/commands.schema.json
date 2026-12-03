@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Local-setup stand-in for /etc/netsim/runner/commands.schema.json. Mirrors what runner/app.py reads for each command type.",
+  "title": "Runner commands (local-setup)",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "required": ["type", "networkId"],
+    "properties": {
+      "type": { "enum": ["linkUp", "linkDown", "linkUpdate", "updateMtu"] },
+      "networkId": { "type": "integer" },
+      "startId": { "type": "integer" },
+      "endId": { "type": "integer" },
+      "bandwidth": { "type": "integer", "minimum": 0 },
+      "latency": { "type": "integer", "minimum": 0 },
+      "jitter": { "type": "integer", "minimum": 0 },
+      "loss": { "type": "integer", "minimum": 0, "maximum": 100 },
+      "corruption": { "type": "integer", "minimum": 0, "maximum": 100 },
+      "resources": { "type": "integer", "minimum": 0, "maximum": 100 },
+      "relativeLinkQualityReceive": { "type": "integer", "minimum": 0, "maximum": 100 },
+      "relativeLinkQualityTransmit": { "type": "integer", "minimum": 0, "maximum": 100 },
+      "mtu": { "type": "integer", "minimum": 46, "maximum": 1500 }
+    },
+    "allOf": [
+      {
+        "if": { "properties": { "type": { "const": "linkUp" } } },
+        "then": {
+          "required": ["startId", "endId", "bandwidth", "latency", "jitter", "loss", "corruption",
+                       "resources", "relativeLinkQualityReceive", "relativeLinkQualityTransmit"]
+        }
+      },
+      {
+        "if": { "properties": { "type": { "enum": ["linkDown", "linkUpdate"] } } },
+        "then": { "required": ["startId", "endId"] }
+      },
+      {
+        "if": { "properties": { "type": { "const": "updateMtu" } } },
+        "then": { "required": ["mtu"] }
+      }
+    ]
+  }
+}

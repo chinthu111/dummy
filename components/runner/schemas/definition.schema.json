@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Local-setup stand-in for /etc/netsim/definition.schema.json (the original is not in the repository). It only checks the fields the runner code actually reads.",
+  "title": "SODENS topology definition (local-setup)",
+  "type": "object",
+  "required": ["$schema", "nodes", "networks"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "type", "interfaces"],
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "networkId"],
+              "properties": {
+                "name": { "type": "string" },
+                "networkId": { "type": "integer" },
+                "macAddr": { "type": "string" },
+                "ipv4Addr": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "networks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "properties": {
+          "id": { "type": "integer" },
+          "type": { "type": "string" },
+          "maximumBandwidth": { "type": "integer", "minimum": 0 },
+          "defaults": {
+            "type": "object",
+            "properties": {
+              "bandwidth": { "type": "integer", "minimum": 0 },
+              "latency": { "type": "integer", "minimum": 0 },
+              "jitter": { "type": "integer", "minimum": 0 },
+              "loss": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "corruption": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "resources": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "relativeLinkQualityReceive": { "type": "integer", "minimum": 0, "maximum": 100 },
+              "relativeLinkQualityTransmit": { "type": "integer", "minimum": 0, "maximum": 100 }
+            }
+          }
+        },
+        "if": { "properties": { "type": { "const": "netsim_managed" } } },
+        "then": {
+          "required": ["maximumBandwidth", "defaults"],
+          "properties": {
+            "defaults": { "required": ["bandwidth", "latency", "jitter", "loss", "corruption"] }
+          }
+        }
+      }
+    }
+  }
+}
