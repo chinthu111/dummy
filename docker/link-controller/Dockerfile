@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/link-controller — NetSim:Link node running link_controller from
 # components/link_controller.

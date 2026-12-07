@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/deps — third-party C++ libraries needed by link_controller and the
 # Plexos DLEP router, built once and installed under /opt/deps:

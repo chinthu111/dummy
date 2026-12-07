@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/commander — runs scenario_commander and link_behaviour_model, plus
 # the DIS test sender (tools/dis_sender.py).
@@ -21,8 +20,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Dependencies first (better layer caching)
 COPY components/scenario_commander/requirements.txt /tmp/requirements/scenario_commander.txt
 COPY components/link_behaviour_model/requirements.txt /tmp/requirements/link_behaviour_model.txt
+# openbach-api is installed from a local clone of openbach-extra
+# (docker/commander/openbach-extra) instead of from GitHub, so the build
+# needs no git access. Its git+ line is dropped from the requirements.
+COPY docker/commander/openbach-extra/apis /tmp/openbach-extra/apis
 RUN sed -i 's/\r$//' /tmp/requirements/*.txt \
+    && sed -i '/^[[:space:]]*openbach-api/d' /tmp/requirements/scenario_commander.txt \
     && pip install --no-cache-dir \
+        /tmp/openbach-extra/apis \
         -r /tmp/requirements/scenario_commander.txt \
         -r /tmp/requirements/link_behaviour_model.txt
 

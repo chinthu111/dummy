@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/air — the shared "radio" segment. A plain Linux bridge inside a
 # container that every NetSim:Link node's eth2 plugs into. Keeping it in a

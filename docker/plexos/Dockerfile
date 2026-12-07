@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/plexos — simulated Plexos (mission) node:
 #   - data interface eth1 towards its NetSim:Link node

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 #
 # sodens/runner — NetSim runner (Flask API on :5000) from components/runner.
 #
