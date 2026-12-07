@@ -71,6 +71,9 @@ services:
     container_name: sodens-runner
     hostname: runner
     restart: unless-stopped
+    environment:
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     networks:
       mgmt: { ipv4_address: 10.10.0.2 }
 
@@ -90,8 +93,8 @@ services:
       AUTO_LOAD: "${SODENS_AUTO_LOAD:-1}"
       EXPORT_INTERVAL: "5"
       # lab traffic must not go through a corporate proxy injected by Docker
-      no_proxy: &lab_no_proxy "localhost,127.0.0.1,10.10.0.0/24,192.168.100.0/24"
-      NO_PROXY: *lab_no_proxy
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     volumes:
       - ./compose:/opt/sodens/compose:ro
       - ./config:/opt/sodens/config:ro
@@ -105,8 +108,8 @@ services:
     restart: unless-stopped
     environment:
       LBM_CONFIG: /opt/sodens/config/link_behaviour_model/config.yml
-      no_proxy: *lab_no_proxy
-      NO_PROXY: *lab_no_proxy
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     volumes:
       # inputs from the host instead of the copies baked into the image
       - ./config:/opt/sodens/config
@@ -129,6 +132,8 @@ services:
       DATA_IP: "192.168.100.1/24"
       ENABLE_DLEP: "${SODENS_DLEP:-0}"
       ENABLE_NOMAD: "${SODENS_NOMAD:-0}"
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     networks:
       mgmt:    { ipv4_address: 10.10.0.11 }
       cable-a: { ipv4_address: 172.30.11.2 }
@@ -147,6 +152,8 @@ services:
       DATA_IP: "192.168.100.2/24"
       ENABLE_DLEP: "${SODENS_DLEP:-0}"
       ENABLE_NOMAD: "${SODENS_NOMAD:-0}"
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     networks:
       mgmt:    { ipv4_address: 10.10.0.12 }
       cable-b: { ipv4_address: 172.30.12.2 }
@@ -168,6 +175,8 @@ services:
       ENABLE_MONITORING: "${SODENS_MONITORING:-1}"
       INFLUXDB_URL: "http://10.10.0.3:8086"
       LOG_LEVEL: "${SODENS_LOG_LEVEL:-INFO}"
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     networks:
       mgmt:    { ipv4_address: 10.10.0.21 }
       cable-a: { ipv4_address: 172.30.11.3 }
@@ -189,6 +198,8 @@ services:
       ENABLE_MONITORING: "${SODENS_MONITORING:-1}"
       INFLUXDB_URL: "http://10.10.0.3:8086"
       LOG_LEVEL: "${SODENS_LOG_LEVEL:-INFO}"
+      no_proxy: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: "localhost,127.0.0.1,10.10.0.2,10.10.0.3,10.10.0.4,10.10.0.5,10.10.0.10,10.10.0.11,10.10.0.12,10.10.0.21,10.10.0.22,10.10.0.30,10.10.0.0/24,192.168.100.0/24"
     networks:
       mgmt:    { ipv4_address: 10.10.0.22 }
       cable-b: { ipv4_address: 172.30.12.3 }
