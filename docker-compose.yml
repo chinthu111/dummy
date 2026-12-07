@@ -168,3 +168,7 @@ services:
 volumes:
   topo_gen_data:
   keycloak_db_data:
+
+  KEYCLOAK_PUBLIC_URL=https://topobuilder.example.com/auth
+TOPOLOGY_UI_REDIRECT_URI=https://topobuilder.example.com/topobuilder/oauth2callback
+TOPOLOGY_UI_WEB_ORIGIN=https://topobuilder.example.com
