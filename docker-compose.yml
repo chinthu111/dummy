@@ -89,6 +89,9 @@ services:
       TOPOLOGY_JSON: /opt/sodens/config/topology.json
       AUTO_LOAD: "${SODENS_AUTO_LOAD:-1}"
       EXPORT_INTERVAL: "5"
+      # lab traffic must not go through a corporate proxy injected by Docker
+      no_proxy: &lab_no_proxy "localhost,127.0.0.1,10.10.0.0/24,192.168.100.0/24"
+      NO_PROXY: *lab_no_proxy
     volumes:
       - ./compose:/opt/sodens/compose:ro
       - ./config:/opt/sodens/config:ro
@@ -102,6 +105,8 @@ services:
     restart: unless-stopped
     environment:
       LBM_CONFIG: /opt/sodens/config/link_behaviour_model/config.yml
+      no_proxy: *lab_no_proxy
+      NO_PROXY: *lab_no_proxy
     volumes:
       # inputs from the host instead of the copies baked into the image
       - ./config:/opt/sodens/config
